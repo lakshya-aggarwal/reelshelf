@@ -15,21 +15,52 @@ Chrome shows warnings for the Firefox-only manifest keys (`background.scripts`, 
 
 ### Firefox / Zen (Firefox 140 or later)
 
-**Quick test (removed when the browser restarts):**
+Zen is built on Firefox, so the steps are the same in both. Zen's address bar accepts the same `about:` pages.
 
-1. Open `about:debugging#/runtime/this-firefox`.
-2. Choose **Load Temporary Add-on…** and select `manifest.json` in this directory.
-3. Pin **ReelShelf** from the extensions menu in the toolbar.
+#### Option A: quick test (removed when the browser restarts)
 
-**Permanent install:** release builds of Firefox and Firefox-based browsers only keep add-ons signed by Mozilla. Signing for personal use is free and doesn't publish the add-on:
+1. Get the code: `git clone https://github.com/lakshya-aggarwal/reelshelf.git` (or download the ZIP from GitHub and unzip it).
+2. In Zen, open `about:debugging#/runtime/this-firefox`.
+3. Choose **Load Temporary Add-on…** and select `manifest.json` inside the `reelshelf` folder.
+4. Pin it: open the extensions (puzzle-piece) menu in the toolbar, then choose the gear next to **ReelShelf** → **Pin to Toolbar**.
+5. After editing the code, choose **Reload** next to ReelShelf on the same `about:debugging` page, then reload any open Instagram or Facebook tabs.
 
-1. Create API credentials at [addons.mozilla.org/developers/addon/api/key](https://addons.mozilla.org/developers/addon/api/key/).
-2. Run `npm install`, then `npx web-ext sign --channel=unlisted --api-key=<JWT issuer> --api-secret=<JWT secret>` (or `npm run sign:firefox` with `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` set). Keep the credentials out of the repository.
-3. Open the signed `.xpi` from `web-ext-artifacts/` in Zen or Firefox and confirm the install.
+A temporary add-on is removed when Zen restarts, and its stored library is removed with it. Export a JSON or CSV backup before restarting, or use Option B.
 
-Increase `version` in `manifest.json` before signing an update; Mozilla rejects a version that was already signed.
+#### Option B: permanent install (signed by Mozilla)
 
-In Firefox and Zen, the background code runs as an event page from `background.scripts` (with `core.js` loaded first) instead of a service worker. Data is stored per browser profile, so Chrome and Zen keep separate libraries; use the exports to combine them.
+Release builds of Firefox and Firefox-based browsers like Zen only keep add-ons signed by Mozilla. Signing for personal use is free and doesn't publish the add-on (the *unlisted* channel).
+
+1. Sign in at [addons.mozilla.org](https://addons.mozilla.org/) (a free Firefox account) and open [Manage API Keys](https://addons.mozilla.org/developers/addon/api/key/). Choose **Generate new credentials** and copy the **JWT issuer** and **JWT secret**.
+2. In a terminal, from the `reelshelf` folder:
+
+   ```bash
+   npm install
+   export WEB_EXT_API_KEY="<JWT issuer>"
+   export WEB_EXT_API_SECRET="<JWT secret>"
+   npm run sign:firefox
+   ```
+
+   Signing usually takes a few minutes. Keep the credentials out of the repository and out of shell history files you share.
+3. The signed file appears in `web-ext-artifacts/` (for example `reelshelf-0.1.0.xpi`). Drag it into a Zen window, or open `about:addons` → gear menu → **Install Add-on From File…**, select the `.xpi`, and confirm.
+4. Pin ReelShelf to the toolbar as in Option A, step 4.
+
+To install an update, increase `version` in `manifest.json` (for example `0.1.0` → `0.1.1`), sign again, and install the new `.xpi` over the old one. Mozilla rejects a version that was already signed. Updating keeps the stored library; removing the add-on deletes it, so export a JSON backup first.
+
+#### Check it works in Zen
+
+1. Open one of your saved collections, for example `https://www.instagram.com/<username>/saved/<collection>/<id>/`.
+2. Open ReelShelf. The **Collection name** and **Account** fields should be filled in (Instagram username from the URL; on Facebook, your name as Facebook shows it).
+3. Choose **Start capture** and confirm links are counted in the overlay, and that auto-scroll stops with "Reached the end".
+4. Choose **Open library**: rows show the account and collection. If any collections are listed under **Collections without an account**, assign one and confirm it moves out of that list.
+5. Try **Export displayed CSV** and **Export full JSON backup**, and, if you no longer need the data, **Clear library**.
+
+If any step behaves differently from Chrome, open `about:debugging#/runtime/this-firefox` → **Inspect** next to ReelShelf to see background errors, and the page's web console (`Cmd+Option+K` on macOS) for content-script errors.
+
+#### Notes for Firefox and Zen
+
+- The background code runs as an event page from `background.scripts` (with `core.js` loaded first) instead of a service worker.
+- Data is stored per browser profile, so Chrome and Zen keep separate libraries; use the CSV/JSON exports (which include account columns) to combine them.
 
 ### Firefox tooling
 
