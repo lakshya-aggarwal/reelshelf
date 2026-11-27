@@ -17,11 +17,15 @@ button { background: #1756b5; border: 1px solid #1756b5; color: white; border-ra
 button:disabled { opacity: .5; cursor: not-allowed; }
 button.danger { background: #a82020; border-color: #a82020; }
 :focus-visible { outline: 3px solid #b35a00; outline-offset: 3px; }
-.filters { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.filters { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+.unassigned { margin: 20px 0; padding: 16px; border: 1px solid #c9a227; border-radius: 8px; background: #fffaf0; }
+.unassigned h2 { margin: 0 0 8px; font-size: 18px; }
+.unassigned ul { list-style: none; margin: 0; padding: 0; }
+.unassigned li { display: grid; grid-template-columns: 1fr 240px auto; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid #ecdcae; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; background: white; }
 th, td { text-align: left; padding: 12px; border-bottom: 1px solid #d2dae7; vertical-align: top; }
 th { background: #e5ecf8; }
 td a { color: #154f9f; overflow-wrap: anywhere; }
 #status { overflow-wrap: anywhere; }
-@media (max-width: 600px) { .filters { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .filters, .unassigned li { grid-template-columns: 1fr; } }

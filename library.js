@@ -2,25 +2,46 @@
 
 let library = CollectionLinksCore.emptyLibrary();
 let displayed = [];
+const accountSelect = document.getElementById("account");
 const select = document.getElementById("collection");
 const search = document.getElementById("search");
 const statusElement = document.getElementById("status");
 
-function render() {
+const accountKeyOf = (platform, id, name) => JSON.stringify([platform, id || (name || "").toLowerCase()]);
+const accountLabel = name => name || "Unknown account";
+
+function renderFilters() {
+  const accounts = new Map();
+  for (const collection of Object.values(library.collections)) {
+    const key = accountKeyOf(collection.platform, collection.account?.id, collection.account?.name);
+    if (!accounts.has(key)) accounts.set(key, `${collection.platform} / ${accountLabel(collection.account?.name)}`);
+  }
+  const selectedAccount = accountSelect.value;
+  accountSelect.replaceChildren(new Option("All accounts", ""));
+  [...accounts].sort((a, b) => a[1].localeCompare(b[1])).forEach(([key, label]) => accountSelect.add(new Option(label, key)));
+  accountSelect.value = accounts.has(selectedAccount) ? selectedAccount : "";
+
   const selected = select.value;
   select.replaceChildren(new Option("All collections", ""));
   Object.values(library.collections)
-    .sort((a, b) => a.platform.localeCompare(b.platform) || a.name.localeCompare(b.name))
-    .forEach(collection => select.add(new Option(`${collection.platform} / ${collection.name} (${collection.itemIds.length})`, collection.id)));
-  select.value = library.collections[selected] ? selected : "";
+    .filter(collection => !accountSelect.value || accountKeyOf(collection.platform, collection.account?.id, collection.account?.name) === accountSelect.value)
+    .sort((a, b) => a.platform.localeCompare(b.platform) || accountLabel(a.account?.name).localeCompare(accountLabel(b.account?.name)) || a.name.localeCompare(b.name))
+    .forEach(collection => select.add(new Option(
+      `${collection.platform} / ${accountLabel(collection.account?.name)} / ${collection.name} (${collection.itemIds.length})`, collection.id)));
+  select.value = [...select.options].some(option => option.value === selected) ? selected : "";
+}
+
+function render() {
+  renderFilters();
   const query = search.value.trim().toLowerCase();
   displayed = CollectionLinksCore.rowsFor(library, select.value)
-    .filter(row => `${row.collection} ${row.url} ${row.platform} ${row.type}`.toLowerCase().includes(query))
-    .sort((a, b) => a.platform.localeCompare(b.platform) || a.collection.localeCompare(b.collection) || a.url.localeCompare(b.url));
+    .filter(row => !accountSelect.value || accountKeyOf(row.platform, row.accountId, row.account) === accountSelect.value)
+    .filter(row => `${row.account} ${row.collection} ${row.url} ${row.platform} ${row.type}`.toLowerCase().includes(query))
+    .sort((a, b) => a.platform.localeCompare(b.platform) || a.account.localeCompare(b.account) || a.collection.localeCompare(b.collection) || a.url.localeCompare(b.url));
   const fragment = document.createDocumentFragment();
   for (const row of displayed) {
     const tr = document.createElement("tr");
-    for (const field of ["platform", "collection", "type", "url", "firstCapturedAt"]) {
+    for (const field of ["platform", "account", "collection", "type", "url", "firstCapturedAt"]) {
       const td = document.createElement("td");
       if (field === "url") {
         const validated = CollectionLinksCore.normalizeLink(row.url);
@@ -34,6 +55,8 @@ function render() {
         } else {
           td.textContent = "Unsupported URL";
         }
+      } else if (field === "account") {
+        td.textContent = accountLabel(row.account);
       } else {
         td.textContent = field === "firstCapturedAt" ? new Date(row[field]).toLocaleString() : row[field];
       }
@@ -44,6 +67,52 @@ function render() {
   document.getElementById("rows").replaceChildren(fragment);
   statusElement.textContent = `${Object.keys(library.items).length} unique items in ${Object.keys(library.collections).length} collections; ${displayed.length} memberships displayed. Capture dates are not original saved dates.`;
   document.getElementById("csv").disabled = !displayed.length;
+}
+
+// Rebuilt only when the library changes, so typing in these fields isn't interrupted by filtering.
+function renderUnassigned() {
+  const unassigned = Object.values(library.collections).filter(collection => !collection.account?.id && !collection.account?.name);
+  document.getElementById("unassigned").hidden = !unassigned.length;
+  const names = new Set(Object.values(library.collections).map(collection => collection.account?.name).filter(Boolean));
+  document.getElementById("known-accounts").replaceChildren(...[...names].sort().map(name => new Option(name)));
+  const list = document.getElementById("unassigned-list");
+  list.replaceChildren(...unassigned.map(collection => {
+    const item = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = `${collection.platform} / ${collection.name} (${collection.itemIds.length} links)`;
+    const input = document.createElement("input");
+    input.setAttribute("list", "known-accounts");
+    input.maxLength = 120;
+    input.placeholder = "Account name";
+    input.setAttribute("aria-label", `Account for ${collection.platform} / ${collection.name}`);
+    const button = document.createElement("button");
+    button.textContent = "Assign";
+    button.addEventListener("click", async () => {
+      const name = input.value.trim();
+      if (!name) {
+        statusElement.textContent = `Enter an account name for ${collection.name}.`;
+        input.focus();
+        return;
+      }
+      button.disabled = true;
+      try {
+        const response = await chrome.runtime.sendMessage({ action: "assignAccount", collectionId: collection.id, account: { name } });
+        if (!response?.ok) throw new Error(response?.error || "No response from extension storage.");
+        statusElement.textContent = `Assigned ${collection.name} to ${name}.`;
+      } catch (error) {
+        statusElement.textContent = `Unable to assign account: ${error.message}`;
+        button.disabled = false;
+      }
+    });
+    item.append(label, input, button);
+    return item;
+  }));
+}
+
+function setLibrary(value) {
+  library = CollectionLinksCore.migrateLibrary(value);
+  render();
+  renderUnassigned();
 }
 
 function download(text, mime, name) {
@@ -57,32 +126,35 @@ function download(text, mime, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function csvFileName() {
+  if (!accountSelect.value) return "reelshelf.csv";
+  const [platform, key] = JSON.parse(accountSelect.value);
+  const slug = `${platform}-${key}`.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+  return `reelshelf-${slug || "account"}.csv`;
+}
+
+accountSelect.addEventListener("change", render);
 select.addEventListener("change", render);
 search.addEventListener("input", render);
-document.getElementById("csv").addEventListener("click", () => download(CollectionLinksCore.csvFor(displayed), "text/csv;charset=utf-8", "reelshelf.csv"));
+document.getElementById("csv").addEventListener("click", () => download(CollectionLinksCore.csvFor(displayed), "text/csv;charset=utf-8", csvFileName()));
 document.getElementById("json").addEventListener("click", () => download(JSON.stringify(library, null, 2), "application/json", "reelshelf.json"));
 document.getElementById("clear").addEventListener("click", async () => {
   if (!confirm("Stop all captures first. Delete every locally stored collection and link?")) return;
   try {
     const response = await chrome.runtime.sendMessage({ action: "clearLibrary" });
     if (!response?.ok) throw new Error(response?.error || "No response from extension storage.");
-    library = CollectionLinksCore.emptyLibrary();
-    render();
+    setLibrary(CollectionLinksCore.emptyLibrary());
   } catch (error) {
     statusElement.textContent = `Unable to clear library: ${error.message}`;
   }
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes.library) {
-    library = changes.library.newValue || CollectionLinksCore.emptyLibrary();
-    render();
-  }
+  if (area === "local" && changes.library) setLibrary(changes.library.newValue);
 });
 (async () => {
   try {
     const stored = await chrome.storage.local.get("library");
-    library = stored.library || CollectionLinksCore.emptyLibrary();
-    render();
+    setLibrary(stored.library);
   } catch (error) {
     statusElement.textContent = `Unable to load library: ${error.message}`;
   }

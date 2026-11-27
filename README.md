@@ -12,7 +12,7 @@ An experimental, local-only Chrome / Edge Manifest V3 extension for capturing lo
 ## Capture
 
 1. Sign in normally and open **one specific collection** under Saved on Facebook or Instagram.
-2. Open the extension. The collection name is filled in automatically when it can be detected (see below); check it and edit if needed.
+2. Open the extension. The collection name and account are filled in automatically when they can be detected (see below); check them and edit if needed.
 3. Leave **Auto-scroll** checked to let ReelShelf scroll for you, or uncheck it to scroll manually.
 4. Read the policy notice, confirm the collection, and choose **Start capture**.
 5. Keep the tab visible. The status overlay shows the stored link count.
@@ -26,7 +26,23 @@ An experimental, local-only Chrome / Edge Manifest V3 extension for capturing lo
 - Stops after 400 scroll steps as a safety cap. Start again with the same collection name to continue; items merge into the same collection.
 - "Reached the end" is a heuristic: a slow network or a loading failure can end it early. Compare the count with the collection before relying on it.
 
-Only HTTPS saved-page routes containing a `saved` path segment are supported. This is a route guard, not proof that the page is an individual collection. Do not start on All Saved unless you deliberately want that entire view filed under one name. Collection identity is the platform plus the exact, case-sensitive name: the same name merges captures, distinct names keep collections separate.
+Only HTTPS saved-page routes containing a `saved` path segment are supported. This is a route guard, not proof that the page is an individual collection. Do not start on All Saved unless you deliberately want that entire view filed under one name. Collection identity is the platform, the account, and the exact, case-sensitive name: the same name on the same account merges captures, while the same name on different accounts stays separate.
+
+### Accounts
+
+Every collection is filed under the account it was captured from, so one library can hold exports from several Instagram and Facebook accounts.
+
+- **Instagram:** the username comes from the saved-page URL (`/{username}/saved/...`). It is shown read-only in the popup because the URL decides where links are filed.
+- **Facebook:** the signed-in account's numeric ID and name are read locally from the data Facebook embeds in the page. If they can't be found, enter the account's name exactly as shown on Facebook and use the same name every time. A typed name is matched (case-insensitively) to the same name detected later, so both end up under one account.
+- Switching accounts in the same browser profile is fine: each capture is filed under whichever account the page shows at that moment.
+
+### Data captured before accounts were recorded
+
+Libraries saved by earlier versions are upgraded automatically the next time the extension starts or the library opens:
+
+- **Instagram** collections get their account from their saved-page URLs. A collection that earlier versions merged across several accounts (same name on different accounts) can't be split, so it stays unassigned.
+- **Facebook** collections are assigned automatically the next time you capture the same collection page with the same name while the account is detected.
+- Anything still unassigned is listed in the library under **Collections without an account**. Enter an account name (suggestions list existing accounts) and choose **Assign**. Picking an existing account merges the links into that account's collection of the same name.
 
 ### Collection name detection
 
@@ -43,9 +59,10 @@ Navigation stops capture; reloading requires restarting it. An in-flight batch m
 ## Library and exports
 
 - Data stays in extension local storage in this browser profile, not Chrome Sync.
-- Items are deduplicated by normalized URL. Membership in multiple collections is preserved.
-- CSV exports the currently filtered rows: one row per collection membership.
-- JSON exports the full versioned library, including collections and membership IDs. Restore/import is not implemented yet.
+- Items are deduplicated by normalized URL. Membership in multiple collections and accounts is preserved.
+- Filter by account, collection, or search text.
+- CSV exports the currently filtered rows, one row per collection membership, with columns `platform, account, accountId, collection, url, type, firstCapturedAt, lastCapturedAt`. `account` is the Instagram username or Facebook name; `accountId` is the Instagram username or Facebook numeric ID (empty for a typed Facebook name). When an account filter is selected, the file is named after that account, for example `reelshelf-instagram-_laggarwal.csv`.
+- JSON exports the full versioned library (version 2): items plus collections, each with its `account` (`id`, `name`) and membership IDs. Restore/import is not implemented yet.
 - First/last captured timestamps are **not** original saved dates.
 - Stop captures in every tab before clearing the library. Active captures may add data again.
 - Uninstalling the extension removes its storage. Export a backup first.
@@ -63,13 +80,13 @@ Meta's automated data collection rules may require prior permission even for log
 
 ## Privacy
 
-The extension stores collection names, normalized content URLs, source saved-page URLs, content types, and capture timestamps locally. Source URLs can contain account or collection identifiers. It sends no data to a developer server and includes no analytics. Opening an exported link makes a normal request to the destination site. Only `activeTab`, `scripting`, and `storage` permissions are requested. Capture begins only after an explicit Start action.
+The extension stores collection names, account names and IDs (Instagram usernames; Facebook numeric user IDs and names), normalized content URLs, source saved-page URLs, content types, and capture timestamps locally. Facebook account details are read from data the page itself embeds for the signed-in user; no cookies or credentials are read. It sends no data to a developer server and includes no analytics. Opening an exported link makes a normal request to the destination site. Only `activeTab`, `scripting`, and `storage` permissions are requested. Capture begins only after an explicit Start action.
 
 This development README is not a substitute for a hosted privacy policy and store disclosures before publication.
 
 ## Validation
 
-Run `npm test` with a modern Node.js version. Tests cover URL recognition, context restrictions, URL deduplication, membership preservation, CSV escaping, concurrent writes, explicit storage errors, and collection name detection.
+Run `npm test` with a modern Node.js version. Tests cover URL recognition, context restrictions, URL deduplication, membership preservation, CSV escaping, concurrent writes, explicit storage errors, collection name detection, account detection, per-account separation, migration of libraries saved without accounts, and manual account assignment.
 
 Browser checks using synthetic saved-page fixtures and mocked extension APIs passed for dynamically loaded links, deduplication, Stop/restart, navigation shutdown, collection filtering, search, and CSV/JSON downloads. Auto-scroll fixture checks passed for document scrolling (30/30 items, stopped at end), an inner scrolling container with virtualization that removes old items (60/60 captured with only 12 left in the DOM), pausing while the tab is hidden, and stopping with Esc. These checks do not establish compatibility with live Meta pages or replace loading the extension in Chrome/Edge.
 

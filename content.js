@@ -8,7 +8,8 @@
   const IDLE_LIMIT = 4;
   const MAX_STEPS = 400;
   const state = {
-    running: false, autoScroll: false, collectionName: "", total: 0, error: "", notice: "", sourceUrl: ""
+    running: false, autoScroll: false, collectionName: "", account: { id: "", name: "" },
+    total: 0, error: "", notice: "", sourceUrl: ""
   };
   globalThis.collectionLinksCapture = state;
   let observer;
@@ -126,7 +127,7 @@
     const token = generation;
     try {
       const response = await chrome.runtime.sendMessage({
-        action: "capture", collectionName: state.collectionName, links: [...links]
+        action: "capture", collectionName: state.collectionName, account: state.account, links: [...links]
       });
       if (token !== generation) return;
       if (!response?.ok) throw new Error(response?.error || "No response from extension storage.");
@@ -226,6 +227,20 @@
     return lines;
   }
 
+  function detectAccount() {
+    if (CollectionLinksCore.savedPage(location.href) === "instagram") {
+      const account = CollectionLinksCore.instagramAccountFromUrl(location.href);
+      return account && { ...account, source: "url" };
+    }
+    for (const script of document.querySelectorAll("script")) {
+      const text = script.textContent;
+      if (!text.includes("CurrentUserInitialData")) continue;
+      const account = CollectionLinksCore.facebookAccountFromScripts([text]);
+      if (account) return { ...account, source: "page" };
+    }
+    return null;
+  }
+
   function detectName() {
     const scopes = mainScopes();
     const headings = [
@@ -255,7 +270,11 @@
 
   function onMessage(message, sender, sendResponse) {
     if (message?.action === "status") {
-      sendResponse({ ok: true, ...state, version: VERSION, detectedName: state.running ? null : detectName() });
+      sendResponse({
+        ok: true, ...state, version: VERSION,
+        detectedName: state.running ? null : detectName(),
+        detectedAccount: state.running ? null : detectAccount()
+      });
     } else if (message?.action === "stop") {
       stop();
       sendResponse({ ok: true, ...state });
@@ -269,6 +288,10 @@
       seen.clear();
       Object.assign(state, {
         running: true, autoScroll: message.autoScroll === true, collectionName: name,
+        account: {
+          id: typeof message.account?.id === "string" ? message.account.id : "",
+          name: typeof message.account?.name === "string" ? message.account.name.trim() : ""
+        },
         total: 0, error: "", notice: "", sourceUrl: location.href
       });
       observer = new MutationObserver(schedule);

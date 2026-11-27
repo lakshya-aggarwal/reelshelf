@@ -53,7 +53,7 @@ test("deduplicates items while preserving multiple collection memberships and ca
   assert.equal(core.rowsFor(library).length, 2);
   assert.equal(core.rowsFor(library)[0].firstCapturedAt, "2026-01-01T00:00:00Z");
   assert.equal(core.rowsFor(library)[0].lastCapturedAt, "2026-01-03T00:00:00Z");
-  assert.equal(core.rowsFor(library, JSON.stringify(["instagram", "Recipes"])).length, 1);
+  assert.equal(core.rowsFor(library, JSON.stringify(["instagram", "user", "Recipes"])).length, 1);
 });
 
 test("rejects invalid capture contexts and ignores cross-platform content links", () => {
@@ -126,4 +126,99 @@ test("finds the most recent collection previously captured from the same page", 
   assert.equal(core.findCollectionForSource(library, sourceUrl + "#top").name, "Weekend Trips");
   assert.equal(core.findCollectionForSource(library, "https://www.instagram.com/alex/saved/other/2/"), null);
   assert.equal(core.findCollectionForSource(undefined, sourceUrl), null);
+});
+
+test("migrates libraries saved without accounts, deriving Instagram usernames from saved-page URLs", () => {
+  const v1 = {
+    version: 1,
+    items: {
+      "instagram:https://www.instagram.com/p/A/": { id: "instagram:https://www.instagram.com/p/A/", platform: "instagram", url: "https://www.instagram.com/p/A/", type: "post" },
+      "facebook:https://www.facebook.com/reel/1/": { id: "facebook:https://www.facebook.com/reel/1/", platform: "facebook", url: "https://www.facebook.com/reel/1/", type: "reel" }
+    },
+    collections: {
+      '["instagram","Recipes"]': { id: '["instagram","Recipes"]', platform: "instagram", name: "Recipes", updatedAt: "2026-01-01",
+        itemIds: ["instagram:https://www.instagram.com/p/A/"], sourceUrls: ["https://www.instagram.com/_laggarwal/saved/recipes/1/"] },
+      '["instagram","Shared name"]': { id: '["instagram","Shared name"]', platform: "instagram", name: "Shared name", updatedAt: "2026-01-01",
+        itemIds: [], sourceUrls: ["https://www.instagram.com/alice/saved/x/1/", "https://www.instagram.com/bob/saved/x/2/"] },
+      '["facebook","Videos"]': { id: '["facebook","Videos"]', platform: "facebook", name: "Videos", updatedAt: "2026-01-01",
+        itemIds: ["facebook:https://www.facebook.com/reel/1/"], sourceUrls: ["https://www.facebook.com/saved/?list_id=9"] }
+    }
+  };
+  const migrated = core.migrateLibrary(v1);
+  assert.equal(migrated.version, 2);
+  assert.deepEqual(Object.keys(migrated.items), Object.keys(v1.items));
+  const rows = core.rowsFor(migrated);
+  assert.deepEqual(rows.map(row => [row.platform, row.account, row.accountId, row.collection]).sort(), [
+    ["facebook", "", "", "Videos"],
+    ["instagram", "_laggarwal", "_laggarwal", "Recipes"]
+  ]);
+  assert.deepEqual(migrated.collections[JSON.stringify(["instagram", "", "Shared name"])].account, { id: "", name: "" });
+  assert.equal(core.migrateLibrary(migrated), migrated);
+  assert.equal(core.findCollectionForSource(v1, "https://www.instagram.com/_laggarwal/saved/recipes/1/").account.name, "_laggarwal");
+});
+
+test("keeps collections with the same name separate per account and exports account columns", () => {
+  const library = core.emptyLibrary();
+  const links = ["https://www.instagram.com/reel/SAME/"];
+  core.mergeCapture(library, { sourceUrl: "https://www.instagram.com/alice/saved/recipes/1/", collectionName: "Recipes", links,
+    account: { id: "spoofed", name: "spoofed" } });
+  core.mergeCapture(library, { sourceUrl: "https://www.instagram.com/bob/saved/recipes/2/", collectionName: "Recipes", links });
+  const rows = core.rowsFor(library);
+  assert.deepEqual(rows.map(row => row.account).sort(), ["alice", "bob"]);
+  assert.equal(Object.keys(library.items).length, 1);
+  const csv = core.csvFor(rows);
+  assert.ok(csv.startsWith("platform,account,accountId,collection,url,type,firstCapturedAt,lastCapturedAt"));
+  assert.ok(csv.includes('"instagram","alice","alice","Recipes","https://www.instagram.com/reel/SAME/"'));
+});
+
+test("Facebook accounts adopt matching unassigned collections and unify typed names with detected IDs", () => {
+  const library = core.emptyLibrary();
+  const sourceUrl = "https://www.facebook.com/saved/?list_id=9";
+  core.mergeCapture(library, { sourceUrl, collectionName: "Videos", links: ["https://www.facebook.com/reel/1/"] });
+  core.mergeCapture(library, { sourceUrl: "https://www.facebook.com/saved/?list_id=10", collectionName: "Typed",
+    account: { id: "", name: "lakshya aggarwal" }, links: ["https://www.facebook.com/reel/3/"] });
+  core.mergeCapture(library, { sourceUrl, collectionName: "Videos", account: { id: "1000123", name: "Lakshya Aggarwal" },
+    links: ["https://www.facebook.com/reel/2/"] });
+  const rows = core.rowsFor(library);
+  assert.equal(Object.keys(library.collections).length, 2);
+  assert.ok(rows.every(row => row.accountId === "1000123" && row.account === "Lakshya Aggarwal"));
+  assert.equal(rows.filter(row => row.collection === "Videos").length, 2);
+  core.mergeCapture(library, { sourceUrl, collectionName: "Videos", account: { id: "", name: "LAKSHYA AGGARWAL" },
+    links: ["https://www.facebook.com/reel/4/"] });
+  assert.equal(Object.keys(library.collections).length, 2);
+  assert.equal(core.mergeCapture(library, { sourceUrl, collectionName: "Videos", account: { id: "not-numeric", name: "Other" }, links: [] })
+    .library.collections[JSON.stringify(["facebook", "other", "Videos"])].account.id, "");
+});
+
+test("assigns an account to an unassigned collection, merging into that account's collection", () => {
+  const library = core.emptyLibrary();
+  core.mergeCapture(library, { sourceUrl: "https://www.facebook.com/saved/?list_id=1", collectionName: "Videos",
+    account: { id: "42", name: "Work Profile" }, links: ["https://www.facebook.com/reel/1/"] });
+  core.mergeCapture(library, { sourceUrl: "https://www.facebook.com/saved/?list_id=2", collectionName: "Videos",
+    links: ["https://www.facebook.com/reel/1/", "https://www.facebook.com/reel/2/"] });
+  const unassignedId = JSON.stringify(["facebook", "", "Videos"]);
+  assert.ok(library.collections[unassignedId]);
+  const merged = core.assignAccount(library, unassignedId, { name: "work profile" });
+  assert.equal(merged.id, JSON.stringify(["facebook", "42", "Videos"]));
+  assert.equal(library.collections[unassignedId], undefined);
+  assert.deepEqual(merged.itemIds.sort(), ["facebook:https://www.facebook.com/reel/1/", "facebook:https://www.facebook.com/reel/2/"]);
+  assert.deepEqual(merged.sourceUrls.sort(), ["https://www.facebook.com/saved/?list_id=1", "https://www.facebook.com/saved/?list_id=2"]);
+  assert.throws(() => core.assignAccount(library, merged.id, { name: "Other" }), /already has an account/);
+  assert.throws(() => core.assignAccount(library, "missing", { name: "Other" }), /not found/);
+});
+
+test("assignAccount requires a name", () => {
+  const library = core.emptyLibrary();
+  core.mergeCapture(library, { sourceUrl: "https://www.facebook.com/saved/?list_id=1", collectionName: "Videos", links: [] });
+  assert.throws(() => core.assignAccount(library, JSON.stringify(["facebook", "", "Videos"]), { name: "  " }), /Enter an account name/);
+});
+
+test("reads the signed-in Facebook account from embedded page data", () => {
+  const blob = 'x["CurrentUserInitialData",[],{"ACCOUNT_ID":"1000123","USER_ID":"1000123","NAME":"Lakshya \\u00c0ggarwal","SHORT_NAME":"Lakshya"},270]y';
+  assert.deepEqual(core.facebookAccountFromScripts(["unrelated", blob]), { id: "1000123", name: "Lakshya Àggarwal" });
+  assert.equal(core.facebookAccountFromScripts(['["CurrentUserInitialData",[],{"USER_ID":"0","NAME":""}]']), null);
+  assert.equal(core.facebookAccountFromScripts(['"USER_ID":"5"']), null);
+  assert.deepEqual(core.instagramAccountFromUrl("https://www.instagram.com/_laggarwal/saved/ai-based-development/1/"),
+    { id: "_laggarwal", name: "_laggarwal" });
+  assert.equal(core.instagramAccountFromUrl("https://www.facebook.com/x/saved/"), null);
 });

@@ -76,3 +76,32 @@ test("only supported page senders can capture and only the library can delete", 
   assert.equal((await background.send({ action: "clearLibrary" }, { url: "chrome-extension://test/library.html" })).ok, true);
   assert.equal(Object.keys(background.library().items).length, 0);
 });
+
+test("migrates a stored v1 library at startup and assigns accounts only from the library page", async () => {
+  let library = {
+    version: 1, items: {},
+    collections: {
+      '["facebook","Videos"]': { id: '["facebook","Videos"]', platform: "facebook", name: "Videos", itemIds: [],
+        sourceUrls: ["https://www.facebook.com/saved/?list_id=9"], updatedAt: "2026-01-01" }
+    }
+  };
+  let listener;
+  const context = {
+    CollectionLinksCore: core, importScripts() {}, console: { error() {} },
+    chrome: {
+      runtime: { getURL: name => `chrome-extension://test/${name}`, onMessage: { addListener(fn) { listener = fn; } } },
+      storage: { local: { async get() { return { library: structuredClone(library) }; }, async set(value) { library = structuredClone(value.library); } } }
+    }
+  };
+  vm.runInNewContext(fs.readFileSync(require.resolve("../background.js"), "utf8"), context);
+  const send = (message, sender) => new Promise(resolve => listener(message, sender, resolve));
+  const unassignedId = JSON.stringify(["facebook", "", "Videos"]);
+  assert.equal((await send({ action: "assignAccount", collectionId: unassignedId, account: { name: "Personal" } },
+    { tab: { id: 1 }, url: "https://www.facebook.com/saved/" })).ok, false);
+  assert.equal(library.version, 2);
+  assert.ok(library.collections[unassignedId]);
+  const assigned = await send({ action: "assignAccount", collectionId: unassignedId, account: { name: "Personal" } },
+    { url: "chrome-extension://test/library.html" });
+  assert.equal(assigned.ok, true);
+  assert.deepEqual(library.collections[assigned.collectionId].account, { id: "", name: "Personal" });
+});

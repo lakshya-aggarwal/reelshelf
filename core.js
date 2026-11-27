@@ -70,8 +70,109 @@
     return { platform, type, url: `https://www.facebook.com${canonicalPath}${query}` };
   }
 
+  const LIBRARY_VERSION = 2;
+
   function emptyLibrary() {
-    return { version: 1, items: {}, collections: {} };
+    return { version: LIBRARY_VERSION, items: {}, collections: {} };
+  }
+
+  const emptyAccount = () => ({ id: "", name: "" });
+
+  function instagramAccountFromUrl(rawUrl) {
+    let url;
+    try {
+      url = new URL(rawUrl);
+    } catch {
+      return null;
+    }
+    if (platformFor(url.hostname) !== "instagram") return null;
+    const parts = url.pathname.split("/").filter(Boolean);
+    return parts[1] === "saved" && /^[A-Za-z0-9._]{1,30}$/.test(parts[0]) ? { id: parts[0], name: parts[0] } : null;
+  }
+
+  // Facebook embeds the signed-in user's ID and name in the page's own data blobs.
+  function facebookAccountFromScripts(texts) {
+    for (const text of texts) {
+      if (typeof text !== "string") continue;
+      const start = text.indexOf('"CurrentUserInitialData"');
+      if (start < 0) continue;
+      const chunk = text.slice(start, start + 4000);
+      const id = chunk.match(/"USER_ID":"(\d{1,30})"/)?.[1];
+      if (!id || id === "0") continue;
+      let name = "";
+      try {
+        name = cleanName(JSON.parse(chunk.match(/"NAME":("(?:[^"\\]|\\.)*")/)?.[1]));
+      } catch {
+        name = "";
+      }
+      return { id, name: name || id };
+    }
+    return null;
+  }
+
+  // Instagram's account is authoritative in the URL; Facebook's comes from the page or the user.
+  function normalizeAccount(platform, sourceUrl, account) {
+    if (platform === "instagram") return instagramAccountFromUrl(sourceUrl) || emptyAccount();
+    return {
+      id: typeof account?.id === "string" && /^\d{1,30}$/.test(account.id) ? account.id : "",
+      name: cleanName(account?.name)
+    };
+  }
+
+  const accountKey = account => account?.id || (account?.name || "").toLowerCase();
+  const sameName = (a, b) => (a || "").toLowerCase() === (b || "").toLowerCase();
+
+  function collectionKey(platform, account, name) {
+    return JSON.stringify([platform, accountKey(account), name]);
+  }
+
+  // Adds a collection under its account key, merging into an existing collection with the same key.
+  function addCollection(library, collection) {
+    const id = collectionKey(collection.platform, collection.account, collection.name);
+    const existing = library.collections[id];
+    if (!existing) {
+      library.collections[id] = {
+        ...collection, id, itemIds: [...collection.itemIds], sourceUrls: [...collection.sourceUrls]
+      };
+      return library.collections[id];
+    }
+    for (const itemId of collection.itemIds) if (!existing.itemIds.includes(itemId)) existing.itemIds.push(itemId);
+    for (const url of collection.sourceUrls) if (!existing.sourceUrls.includes(url)) existing.sourceUrls.push(url);
+    if (collection.updatedAt > existing.updatedAt) existing.updatedAt = collection.updatedAt;
+    return existing;
+  }
+
+  function rekey(library, collection, account) {
+    delete library.collections[collection.id];
+    return addCollection(library, { ...collection, account });
+  }
+
+  // A label typed for an account that has since been detected with an ID refers to the same account.
+  function resolveAccount(library, platform, account) {
+    if (account.id || !account.name) return account;
+    for (const collection of Object.values(library.collections)) {
+      const known = collection.account;
+      if (collection.platform === platform && known?.id && sameName(known.name, account.name)) return { ...known };
+    }
+    return account;
+  }
+
+  // Libraries saved before accounts were recorded: Instagram accounts come from the saved-page URLs.
+  // A collection whose URLs span several accounts (merged by name in v1) stays unassigned.
+  function migrateLibrary(library) {
+    if (!library || typeof library !== "object") return emptyLibrary();
+    if (library.version === LIBRARY_VERSION) return library;
+    const migrated = { version: LIBRARY_VERSION, items: library.items || {}, collections: {} };
+    for (const collection of Object.values(library.collections || {})) {
+      const sourceUrls = collection.sourceUrls || [];
+      let account = emptyAccount();
+      if (collection.platform === "instagram") {
+        const accounts = [...new Map(sourceUrls.map(instagramAccountFromUrl).filter(Boolean).map(a => [a.id, a])).values()];
+        if (accounts.length === 1) account = accounts[0];
+      }
+      addCollection(migrated, { ...collection, itemIds: collection.itemIds || [], sourceUrls, account });
+    }
+    return migrated;
   }
 
   function mergeCapture(library, capture, now = new Date().toISOString()) {
@@ -80,14 +181,28 @@
     if (!platform || !name || name.length > 120 || !Array.isArray(capture.links)) {
       throw new Error("Invalid collection capture.");
     }
-    const collectionId = JSON.stringify([platform, name]);
-    let collection = library.collections[collectionId];
-    if (!collection) {
-      collection = { id: collectionId, platform, name, itemIds: [], sourceUrls: [], updatedAt: now };
-      library.collections[collectionId] = collection;
-    }
+    const account = resolveAccount(library, platform, normalizeAccount(platform, capture.sourceUrl, capture.account));
     const source = new URL(capture.sourceUrl);
     source.hash = "";
+    if (account.id && account.name) {
+      for (const other of Object.values(library.collections)) {
+        if (other.platform === platform && !other.account?.id && other.account?.name && sameName(other.account.name, account.name)) {
+          rekey(library, other, account);
+        }
+      }
+    }
+    const collectionId = collectionKey(platform, account, name);
+    let collection = library.collections[collectionId];
+    if (!collection && accountKey(account)) {
+      // The same collection page captured before its account was known.
+      const unassigned = Object.values(library.collections).find(other =>
+        other.platform === platform && !accountKey(other.account) && other.name === name && other.sourceUrls.includes(source.href));
+      if (unassigned) collection = rekey(library, unassigned, account);
+    }
+    if (!collection) {
+      collection = addCollection(library, { platform, account, name, itemIds: [], sourceUrls: [], updatedAt: now });
+    }
+    if (account.name) collection.account = { ...account };
     if (!collection.sourceUrls.includes(source.href)) collection.sourceUrls.push(source.href);
     const membership = new Set(collection.itemIds);
     let addedItems = 0;
@@ -112,6 +227,18 @@
     return { library, addedItems, addedMemberships, collectionTotal: collection.itemIds.length };
   }
 
+  // Assigns an account to a collection captured without one (for example, Facebook data from before accounts were recorded).
+  function assignAccount(library, collectionId, rawAccount) {
+    const collection = library.collections[collectionId];
+    if (!collection) throw new Error("Collection not found.");
+    if (accountKey(collection.account)) throw new Error("This collection already has an account.");
+    const account = resolveAccount(library, collection.platform, {
+      id: "", name: cleanName(rawAccount?.name)
+    });
+    if (!account.name) throw new Error("Enter an account name (1-120 characters).");
+    return rekey(library, collection, account);
+  }
+
   function rowsFor(library, collectionId = "") {
     const rows = [];
     for (const collection of Object.values(library.collections)) {
@@ -119,7 +246,8 @@
       for (const id of collection.itemIds) {
         const item = library.items[id];
         if (item) rows.push({
-          platform: item.platform, collection: collection.name, url: item.url,
+          platform: item.platform, account: collection.account?.name || "", accountId: collection.account?.id || "",
+          collection: collection.name, url: item.url,
           type: item.type, firstCapturedAt: item.firstCapturedAt, lastCapturedAt: item.lastCapturedAt
         });
       }
@@ -128,7 +256,7 @@
   }
 
   function csvFor(rows) {
-    const fields = ["platform", "collection", "url", "type", "firstCapturedAt", "lastCapturedAt"];
+    const fields = ["platform", "account", "accountId", "collection", "url", "type", "firstCapturedAt", "lastCapturedAt"];
     function cell(value) {
       let text = String(value ?? "");
       // Neutralize spreadsheet formulas in user-controlled collection names.
@@ -238,7 +366,7 @@
     const source = new URL(rawUrl);
     source.hash = "";
     let match = null;
-    for (const collection of Object.values(library?.collections || {})) {
+    for (const collection of Object.values(migrateLibrary(library).collections)) {
       if (collection.platform !== platform || !collection.sourceUrls.includes(source.href)) continue;
       if (!match || collection.updatedAt > match.updatedAt) match = collection;
     }
@@ -246,9 +374,9 @@
   }
 
   const api = {
-    CONTENT_VERSION: 2,
-    platformFor, savedPage, normalizeLink, emptyLibrary, mergeCapture, rowsFor, csvFor,
-    collectionNameFromPage, findCollectionForSource
+    CONTENT_VERSION: 3,
+    platformFor, savedPage, normalizeLink, emptyLibrary, migrateLibrary, mergeCapture, assignAccount, rowsFor, csvFor,
+    collectionNameFromPage, findCollectionForSource, instagramAccountFromUrl, facebookAccountFromScripts
   };
   root.CollectionLinksCore = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

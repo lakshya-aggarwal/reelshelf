@@ -13,9 +13,16 @@
   <p>Local to this browser profile. These are URL references, not media backups. Collection names are detected from the page or entered by you; completeness is not verified.</p>
   <p class="notice">Stop all captures before clearing the library. An active capture can add links again.</p>
   <div class="filters">
+    <div><label for="account">Account</label><select id="account"><option value="">All accounts</option></select></div>
     <div><label for="collection">Collection</label><select id="collection"><option value="">All collections</option></select></div>
-    <div><label for="search">Search names or URLs</label><input id="search" type="search"></div>
+    <div><label for="search">Search accounts, names or URLs</label><input id="search" type="search"></div>
   </div>
+  <section id="unassigned" class="unassigned" hidden>
+    <h2>Collections without an account</h2>
+    <p>These were captured before ReelShelf recorded accounts, or their account couldn't be determined. Instagram collections are assigned automatically from their URLs; capturing a Facebook collection again with its account detected also assigns it. To assign one now, enter the account name. Pick an existing account from the suggestions to merge with its data.</p>
+    <datalist id="known-accounts"></datalist>
+    <ul id="unassigned-list"></ul>
+  </section>
   <div class="actions">
     <button id="csv">Export displayed CSV</button>
     <button id="json">Export full JSON backup</button>
@@ -24,7 +31,7 @@
   <p id="status" role="status" aria-live="polite"></p>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Platform</th><th>Collection</th><th>Type</th><th>URL</th><th>First captured</th></tr></thead>
+      <thead><tr><th>Platform</th><th>Account</th><th>Collection</th><th>Type</th><th>URL</th><th>First captured</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </div>
