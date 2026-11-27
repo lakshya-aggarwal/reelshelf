@@ -34,7 +34,9 @@ async function send(action) {
 
 function showState(state) {
   running = state.running;
-  if (state.collectionName) nameInput.value = state.collectionName;
+  // A stopped capture's name belongs to whichever collection was open then; Instagram changes
+  // collections without reloading, so only show it while that capture is still running.
+  if (running && state.collectionName) nameInput.value = state.collectionName;
   if (running) autoScrollInput.checked = state.autoScroll;
   statusElement.textContent = state.error || (running
     ? `Capturing ${state.collectionName}. ${state.total} links stored. ${state.autoScroll ? "Auto-scrolling; keep the tab visible." : "Scroll the page manually."}`
@@ -68,6 +70,12 @@ async function initialize() {
     await chrome.scripting.executeScript({ target: { tabId }, files: ["core.js", "content.js"] });
     supported = true;
     const state = await send("status");
+    if (state.version !== CollectionLinksCore.CONTENT_VERSION) {
+      supported = false;
+      updateControls();
+      statusElement.textContent = "ReelShelf was updated while this tab was open. Reload the tab, then open ReelShelf again.";
+      return;
+    }
     showState(state);
     await suggestName(state, tab.url);
   } catch (error) {

@@ -1,6 +1,9 @@
 (function () {
   "use strict";
-  if (globalThis.collectionLinksCapture) return;
+  const VERSION = CollectionLinksCore.CONTENT_VERSION;
+  if (globalThis.reelShelfContent?.version === VERSION) return;
+  // A newer build was injected into a tab that still runs an older copy: retire the old one.
+  globalThis.reelShelfContent?.teardown();
 
   const IDLE_LIMIT = 4;
   const MAX_STEPS = 400;
@@ -250,9 +253,9 @@
     });
   }
 
-  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  function onMessage(message, sender, sendResponse) {
     if (message?.action === "status") {
-      sendResponse({ ok: true, ...state, detectedName: state.running ? null : detectName() });
+      sendResponse({ ok: true, ...state, version: VERSION, detectedName: state.running ? null : detectName() });
     } else if (message?.action === "stop") {
       stop();
       sendResponse({ ok: true, ...state });
@@ -283,6 +286,18 @@
       });
       sendResponse({ ok: true, ...state });
     }
-  });
-  window.addEventListener("pagehide", () => stop());
+  }
+
+  const onPageHide = () => stop();
+  chrome.runtime.onMessage.addListener(onMessage);
+  window.addEventListener("pagehide", onPageHide);
+  globalThis.reelShelfContent = {
+    version: VERSION,
+    teardown() {
+      stop();
+      chrome.runtime.onMessage.removeListener(onMessage);
+      window.removeEventListener("pagehide", onPageHide);
+      panel?.remove();
+    }
+  };
 })();

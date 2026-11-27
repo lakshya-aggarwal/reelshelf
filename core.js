@@ -246,6 +246,7 @@
   }
 
   const api = {
+    CONTENT_VERSION: 2,
     platformFor, savedPage, normalizeLink, emptyLibrary, mergeCapture, rowsFor, csvFor,
     collectionNameFromPage, findCollectionForSource
   };
