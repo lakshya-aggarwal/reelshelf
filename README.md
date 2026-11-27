@@ -14,7 +14,7 @@ An experimental, local-only Chrome / Edge Manifest V3 extension for capturing lo
 1. Sign in normally and open **one specific collection** under Saved on Facebook or Instagram.
 2. Open the extension. The collection name and account are filled in automatically when they can be detected (see below); check them and edit if needed.
 3. Leave **Auto-scroll** checked to let ReelShelf scroll for you, or uncheck it to scroll manually.
-4. Read the policy notice, confirm the collection, and choose **Start capture**.
+4. Read the policy notice, check the collection, and choose **Start capture**. The policy checkbox is checked by default; uncheck it to disable Start.
 5. Keep the tab visible. The status overlay shows the stored link count.
 6. Capture stops by itself when auto-scroll reaches the end, or choose **Stop capture** / press **Esc**. Then choose **Open library** to browse or export.
 
