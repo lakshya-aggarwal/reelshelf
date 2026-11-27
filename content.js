@@ -17,7 +17,35 @@
   let panel;
 
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-  const mainScope = () => document.querySelector("main, [role='main']");
+  // Single-page apps can keep previous routes mounted but hidden, so only scan visible regions.
+  function mainScopes() {
+    const visible = [...document.querySelectorAll("main, [role='main']")]
+      .filter(element => element.getClientRects().length > 0);
+    return visible.filter(element => !visible.some(other => other !== element && other.contains(element)));
+  }
+
+  function scopeAnchors(scopes) {
+    return scopes.flatMap(scope => [...scope.querySelectorAll("a[href]")]);
+  }
+
+  // Explains an empty capture so unsupported page layouts or link formats are easier to report.
+  function emptyCaptureHint() {
+    const scopes = mainScopes();
+    let postLike = 0;
+    let inScope = 0;
+    for (const anchor of document.querySelectorAll("a[href]")) {
+      let path;
+      try {
+        path = new URL(anchor.href, location.href).pathname;
+      } catch {
+        continue;
+      }
+      if (!/\/(p|reels?|tv|posts|videos|watch)\b/.test(path)) continue;
+      postLike++;
+      if (scopes.some(scope => scope.contains(anchor))) inScope++;
+    }
+    return `No post or reel links were recognized. The page has ${postLike} post-like links, ${inScope} in the ${scopes.length} visible content area(s) scanned.`;
+  }
 
   function statusText() {
     if (state.error) return `Capture stopped: ${state.error}`;
@@ -59,6 +87,9 @@
   }
 
   function stop(error = "", notice = "") {
+    if (state.running && !error && state.total === 0) {
+      notice = [notice, emptyCaptureHint()].filter(Boolean).join(" ");
+    }
     state.running = false;
     state.error = error;
     state.notice = notice;
@@ -77,14 +108,14 @@
       stop("The page changed. Open the extension to start a new collection.");
       return;
     }
-    const scope = mainScope();
-    if (!scope) {
-      stop("No main content region found. This page layout is not supported.");
+    const scopes = mainScopes();
+    if (!scopes.length) {
+      stop("No visible main content region found. This page layout is not supported.");
       return;
     }
     const platform = CollectionLinksCore.savedPage(location.href);
     const links = new Set();
-    for (const anchor of scope.querySelectorAll("a[href]")) {
+    for (const anchor of scopeAnchors(scopes)) {
       const link = CollectionLinksCore.normalizeLink(anchor.href, location.href);
       if (link && link.platform === platform && !seen.has(link.url)) links.add(link.url);
     }
@@ -122,10 +153,10 @@
   }
 
   // Pages may scroll the document or an inner container; prefer the one holding the links.
-  function findScroller(scope) {
+  function findScroller(scopes) {
     const page = document.scrollingElement || document.documentElement;
     if (page.scrollHeight > window.innerHeight + 50) return page;
-    const anchors = scope.querySelectorAll("a[href]");
+    const anchors = scopeAnchors(scopes);
     for (let element = anchors[anchors.length - 1]?.parentElement; element && element !== document.body; element = element.parentElement) {
       if (isScrollable(element)) return element;
     }
@@ -140,9 +171,9 @@
         await sleep(1000);
       }
       if (token !== generation) return;
-      const scope = mainScope();
-      if (!scope) return;
-      const scroller = findScroller(scope);
+      const scopes = mainScopes();
+      if (!scopes.length) return;
+      const scroller = findScroller(scopes);
       const before = { links: seen.size, height: scroller.scrollHeight };
       if (idle > 0) {
         // Scrolling back slightly re-triggers intersection-based loaders that missed the first pass.
@@ -167,20 +198,56 @@
     stop("", `Stopped after ${MAX_STEPS} scroll steps. Start again with the same name to continue.`);
   }
 
+  const isVisible = element => element.getClientRects().length > 0;
+
+  function leafTexts(element) {
+    const leaves = [...element.querySelectorAll("*")].filter(child => !child.childElementCount);
+    return (leaves.length ? leaves : [element]).map(child => child.textContent).filter(text => text.trim());
+  }
+
+  // Facebook marks each saved item with "Saved to <collection>"; the label and name may be split across elements.
+  function savedToLines(scopes) {
+    const lines = [];
+    for (const scope of scopes) {
+      const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+      let scanned = 0;
+      for (let node = walker.nextNode(); node && scanned < 20000 && lines.length < 200; node = walker.nextNode(), scanned++) {
+        if (!/^\s*saved to\b/i.test(node.nodeValue)) continue;
+        let element = node.parentElement;
+        for (let depth = 0; element && depth < 3 && /^saved to$/i.test(element.textContent.trim()); depth++) {
+          element = element.parentElement;
+        }
+        if (element) lines.push(element.textContent);
+      }
+    }
+    return lines;
+  }
+
   function detectName() {
-    const scope = mainScope();
-    const headings = scope
-      ? [...scope.querySelectorAll("h1, h2, h3, [role='heading']")].slice(0, 50).map(element => element.textContent)
-      : [];
+    const scopes = mainScopes();
+    const headings = [
+      ...[...document.querySelectorAll("h1")].filter(isVisible),
+      ...scopes.flatMap(scope => [...scope.querySelectorAll("h1, h2, h3, [role='heading']")])
+    ].slice(0, 50).map(element => element.textContent);
     const texts = [];
+    let links = [];
+    let savedTo = [];
     if (CollectionLinksCore.savedPage(location.href) === "instagram") {
       let scanned = 0;
       for (const element of document.querySelectorAll("h1, h2, h3, [role='heading'], span, div")) {
         if (++scanned > 5000) break;
         if (!element.childElementCount) texts.push(element.textContent);
       }
+    } else {
+      links = [...document.querySelectorAll("a[href*='saved']")]
+        .filter(isVisible)
+        .slice(0, 200)
+        .map(anchor => ({ href: anchor.href, texts: leafTexts(anchor) }));
+      savedTo = savedToLines(scopes.length ? scopes : [document.body]);
     }
-    return CollectionLinksCore.collectionNameFromPage({ url: location.href, headings, texts });
+    return CollectionLinksCore.collectionNameFromPage({
+      url: location.href, headings, texts, links, savedTo, title: document.title
+    });
   }
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {

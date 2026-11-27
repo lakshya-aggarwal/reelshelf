@@ -27,13 +27,13 @@
     if (!platform) return null;
     const path = url.pathname;
     if (platform === "instagram") {
-      const match = path.match(/^\/(p|reel|reels)\/([A-Za-z0-9_-]+)\/?$/);
+      // Grids may link as /{code}/ paths or prefixed with the owner's username.
+      const match = path.match(/^\/(?:[A-Za-z0-9._]{1,30}\/)?(p|reel|tv)\/([A-Za-z0-9_-]+)\/?$/)
+        || path.match(/^\/(reels)\/([A-Za-z0-9_-]+)\/?$/);
       if (!match) return null;
-      const kind = match[1] === "p" ? "post" : "reel";
-      return {
-        platform, type: kind,
-        url: `https://www.instagram.com/${kind === "reel" ? "reel" : "p"}/${match[2]}/`
-      };
+      const segment = match[1] === "reels" ? "reel" : match[1];
+      const type = segment === "p" ? "post" : segment === "tv" ? "video" : "reel";
+      return { platform, type, url: `https://www.instagram.com/${segment}/${match[2]}/` };
     }
     let canonicalPath;
     let query = "";
@@ -140,8 +140,9 @@
 
   const GENERIC_HEADINGS = new Set([
     "saved", "saved items", "all", "all saved", "collections", "your collections", "my collections",
-    "recent", "see all", "facebook", "instagram"
+    "recent", "see all", "facebook", "instagram", "notifications", "chats", "menu", "messenger", "home"
   ]);
+  const FACEBOOK_META = /^(only me|public|friends|contributors|contributors only|shared|private|\d+\s+items?|[·•])$/i;
 
   function slugify(text) {
     return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
@@ -153,9 +154,58 @@
     return name.length <= 120 ? name : "";
   }
 
+  function usableName(text) {
+    const name = cleanName(text);
+    return name && !GENERIC_HEADINGS.has(name.toLowerCase()) && !FACEBOOK_META.test(name) ? name : "";
+  }
+
+  function facebookCollectionId(url) {
+    const params = url.searchParams;
+    return params.get("list_id") || params.get("collection_id") || "";
+  }
+
+  // Facebook URLs carry only a collection ID, so the name comes from page signals, strongest first:
+  // the navigation link for the same ID, the "Saved to <name>" line most items agree on,
+  // headings, then the tab title.
+  function facebookName(url, { headings, links, savedTo, title }) {
+    const page = new URL(url);
+    const id = facebookCollectionId(page);
+    if (id) {
+      for (const link of links) {
+        let target;
+        try {
+          target = new URL(link.href, url);
+        } catch {
+          continue;
+        }
+        if (platformFor(target.hostname) !== "facebook" || facebookCollectionId(target) !== id) continue;
+        for (const text of link.texts || []) {
+          const name = usableName(text);
+          if (name) return name;
+        }
+      }
+    }
+    const counts = new Map();
+    let total = 0;
+    for (const line of savedTo) {
+      const match = cleanName(line).match(/^saved to\s+(.+)$/i);
+      const name = match && usableName(match[1].split(/\s+[·•]\s+/)[0]);
+      if (!name) continue;
+      total++;
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    const [best, count] = [...counts].sort((a, b) => b[1] - a[1])[0] || [];
+    if (best && count / total >= 0.6) return best;
+    for (const heading of headings) {
+      const name = usableName(heading);
+      if (name) return name;
+    }
+    return usableName(String(title || "").replace(/^\(\d+\)\s*/, "").replace(/\s*[|·•–-]\s*Facebook\s*$/i, ""));
+  }
+
   // Suggests a collection name from the page. Instagram encodes the name as a URL slug
   // (/{user}/saved/{slug}/{id}/), so page text is only trusted when it matches that slug.
-  function collectionNameFromPage({ url, headings = [], texts = [] }) {
+  function collectionNameFromPage({ url, headings = [], texts = [], links = [], savedTo = [], title = "" }) {
     const platform = savedPage(url);
     if (!platform) return null;
     if (platform === "instagram") {
@@ -178,11 +228,8 @@
       const name = cleanName(words.charAt(0).toUpperCase() + words.slice(1));
       return name ? { name, source: "url" } : null;
     }
-    for (const candidate of headings) {
-      const name = cleanName(candidate);
-      if (name && !GENERIC_HEADINGS.has(name.toLowerCase())) return { name, source: "page" };
-    }
-    return null;
+    const name = facebookName(url, { headings, links, savedTo, title });
+    return name ? { name, source: "page" } : null;
   }
 
   function findCollectionForSource(library, rawUrl) {

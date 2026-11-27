@@ -33,12 +33,12 @@ Only HTTPS saved-page routes containing a `saved` path segment are supported. Th
 The name field is prefilled using the first match below. A note under the field says which source was used.
 
 1. **Earlier capture:** if this exact page URL was captured before, its stored name is reused so new links merge into the same collection.
-2. **Page text:** on Instagram, visible text whose slug matches the collection part of the URL (`/{user}/saved/{slug}/{id}/`), which preserves original capitalization and punctuation. On Facebook, the first non-generic heading in the main content area.
+2. **Page text:** on Instagram, visible text whose slug matches the collection part of the URL (`/{user}/saved/{slug}/{id}/`), which preserves original capitalization and punctuation. On Facebook, in order: the visible navigation link for the same `list_id` as the current URL, the "Saved to &lt;name&gt;" label shared by at least 60% of visible saved items, a visible non-generic `h1` or main-area heading, then the tab title (for example `(3) Recipes | Facebook`).
 3. **URL slug (Instagram only):** `weekend-trips` becomes "Weekend trips". Capitalization and punctuation may differ from the original name.
 
-Facebook collection URLs don't contain the name, so Facebook detection depends on the page heading and is the least reliable. The Instagram All Saved root (`/{user}/saved/`) gets no suggestion. Detection is a heuristic: always check the name before starting.
+Facebook collection URLs only contain an ID, so Facebook detection depends on page text. The "Saved to" signal matches English labels only. The Instagram All Saved root (`/{user}/saved/`) gets no suggestion. Detection is a heuristic: always check the name before starting.
 
-Navigation stops capture; reloading requires restarting it. An in-flight batch may finish saving after Stop. Capture watches added DOM links, not private application state or network responses. If a platform does not expose a collection on desktop or uses a different route, this prototype cannot capture it.
+Navigation stops capture; reloading requires restarting it. An in-flight batch may finish saving after Stop. Capture watches links added to the visible main content areas, not private application state or network responses. Hidden content kept mounted from previously visited pages is ignored. Instagram links are recognized as `/p/`, `/reel/`, `/reels/`, or `/tv/` paths, with or without a leading username. If a capture ends with zero links, the overlay reports how many post-like links were on the page and how many were inside the scanned area, to help diagnose layout changes. If a platform does not expose a collection on desktop or uses a different route, this prototype cannot capture it.
 
 ## Library and exports
 

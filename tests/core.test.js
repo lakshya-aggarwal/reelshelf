@@ -15,7 +15,12 @@ test("canonicalizes Instagram links and excludes navigation and CDN resources", 
     platform: "instagram", type: "reel", url: "https://www.instagram.com/reel/ABC_123/"
   });
   assert.equal(core.normalizeLink("https://instagram.com/p/ABC/#fragment").type, "post");
-  for (const url of ["https://instagram.com/user/", "https://cdn.instagram.com/reel/123/", "javascript:alert(1)", "https://instagram.com/reel/123/extra"]) {
+  assert.deepEqual(core.normalizeLink("/creator.name_1/reel/XYZ/", "https://www.instagram.com/u/saved/"), {
+    platform: "instagram", type: "reel", url: "https://www.instagram.com/reel/XYZ/"
+  });
+  assert.equal(core.normalizeLink("https://instagram.com/creator/p/ABC/").url, "https://www.instagram.com/p/ABC/");
+  assert.equal(core.normalizeLink("https://instagram.com/tv/OLD/").type, "video");
+  for (const url of ["https://instagram.com/user/", "https://cdn.instagram.com/reel/123/", "javascript:alert(1)", "https://instagram.com/reel/123/extra", "https://instagram.com/reels/audio/123/", "https://instagram.com/a/b/p/ABC/"]) {
     assert.equal(core.normalizeLink(url), null);
   }
 });
@@ -90,6 +95,27 @@ test("Facebook name detection skips generic headings and overlong text", () => {
     { name: "Recipes to try", source: "page" });
   assert.equal(core.collectionNameFromPage({ url, headings: ["Saved", "Your collections"] }), null);
   assert.equal(core.collectionNameFromPage({ url: "https://example.com/saved/", headings: ["Recipes"] }), null);
+});
+
+test("Facebook name detection uses the matching collection link before weaker signals", () => {
+  const url = "https://www.facebook.com/saved/?list_id=111&referrer=SAVE_DASHBOARD";
+  const links = [
+    { href: "https://www.facebook.com/saved/?list_id=222", texts: ["Travel", "Public"] },
+    { href: "/saved/?list_id=111&ref=nav", texts: ["Only me", "Recipes", "4 items"] }
+  ];
+  assert.deepEqual(core.collectionNameFromPage({ url, links, headings: ["Wrong heading"], savedTo: ["Saved to Other"] }),
+    { name: "Recipes", source: "page" });
+  assert.equal(core.collectionNameFromPage({ url: "https://www.facebook.com/saved/?list_id=999", links, headings: ["Fallback"] }).name,
+    "Fallback");
+});
+
+test("Facebook name detection uses the dominant Saved to label, then the tab title", () => {
+  const url = "https://www.facebook.com/saved/?list_id=5";
+  const savedTo = ["Saved to Weekend Trips", "Saved to  Weekend Trips · Video", "Saved to Weekend Trips", "Saved to Other"];
+  assert.equal(core.collectionNameFromPage({ url, savedTo, headings: ["Heading"] }).name, "Weekend Trips");
+  assert.equal(core.collectionNameFromPage({ url, savedTo: ["Saved to A", "Saved to B"], headings: ["Heading"] }).name, "Heading");
+  assert.equal(core.collectionNameFromPage({ url, title: "(3) Recipes to try | Facebook" }).name, "Recipes to try");
+  assert.equal(core.collectionNameFromPage({ url, title: "Saved | Facebook" }), null);
 });
 
 test("finds the most recent collection previously captured from the same page", () => {
