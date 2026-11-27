@@ -167,9 +167,25 @@
     stop("", `Stopped after ${MAX_STEPS} scroll steps. Start again with the same name to continue.`);
   }
 
+  function detectName() {
+    const scope = mainScope();
+    const headings = scope
+      ? [...scope.querySelectorAll("h1, h2, h3, [role='heading']")].slice(0, 50).map(element => element.textContent)
+      : [];
+    const texts = [];
+    if (CollectionLinksCore.savedPage(location.href) === "instagram") {
+      let scanned = 0;
+      for (const element of document.querySelectorAll("h1, h2, h3, [role='heading'], span, div")) {
+        if (++scanned > 5000) break;
+        if (!element.childElementCount) texts.push(element.textContent);
+      }
+    }
+    return CollectionLinksCore.collectionNameFromPage({ url: location.href, headings, texts });
+  }
+
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.action === "status") {
-      sendResponse({ ok: true, ...state });
+      sendResponse({ ok: true, ...state, detectedName: state.running ? null : detectName() });
     } else if (message?.action === "stop") {
       stop();
       sendResponse({ ok: true, ...state });

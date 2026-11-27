@@ -12,7 +12,7 @@ An experimental, local-only Chrome / Edge Manifest V3 extension for capturing lo
 ## Capture
 
 1. Sign in normally and open **one specific collection** under Saved on Facebook or Instagram.
-2. Open the extension and enter the collection's exact name.
+2. Open the extension. The collection name is filled in automatically when it can be detected (see below); check it and edit if needed.
 3. Leave **Auto-scroll** checked to let ReelShelf scroll for you, or uncheck it to scroll manually.
 4. Read the policy notice, confirm the collection, and choose **Start capture**.
 5. Keep the tab visible. The status overlay shows the stored link count.
@@ -26,7 +26,17 @@ An experimental, local-only Chrome / Edge Manifest V3 extension for capturing lo
 - Stops after 400 scroll steps as a safety cap. Start again with the same collection name to continue; items merge into the same collection.
 - "Reached the end" is a heuristic: a slow network or a loading failure can end it early. Compare the count with the collection before relying on it.
 
-Only HTTPS saved-page routes containing a `saved` path segment are supported. This is a route guard, not proof that the page is an individual collection. Do not start on All Saved unless you deliberately want that entire view filed under one name. Collection identity is the platform plus your exact, case-sensitive name: reuse the same name to merge captures, use distinct names for distinct collections. Names are supplied by you, not discovered automatically.
+Only HTTPS saved-page routes containing a `saved` path segment are supported. This is a route guard, not proof that the page is an individual collection. Do not start on All Saved unless you deliberately want that entire view filed under one name. Collection identity is the platform plus the exact, case-sensitive name: the same name merges captures, distinct names keep collections separate.
+
+### Collection name detection
+
+The name field is prefilled using the first match below. A note under the field says which source was used.
+
+1. **Earlier capture:** if this exact page URL was captured before, its stored name is reused so new links merge into the same collection.
+2. **Page text:** on Instagram, visible text whose slug matches the collection part of the URL (`/{user}/saved/{slug}/{id}/`), which preserves original capitalization and punctuation. On Facebook, the first non-generic heading in the main content area.
+3. **URL slug (Instagram only):** `weekend-trips` becomes "Weekend trips". Capitalization and punctuation may differ from the original name.
+
+Facebook collection URLs don't contain the name, so Facebook detection depends on the page heading and is the least reliable. The Instagram All Saved root (`/{user}/saved/`) gets no suggestion. Detection is a heuristic: always check the name before starting.
 
 Navigation stops capture; reloading requires restarting it. An in-flight batch may finish saving after Stop. Capture watches added DOM links, not private application state or network responses. If a platform does not expose a collection on desktop or uses a different route, this prototype cannot capture it.
 
@@ -59,7 +69,7 @@ This development README is not a substitute for a hosted privacy policy and stor
 
 ## Validation
 
-Run `npm test` with a modern Node.js version. Tests cover URL recognition, context restrictions, URL deduplication, membership preservation, CSV escaping, concurrent writes, and explicit storage errors.
+Run `npm test` with a modern Node.js version. Tests cover URL recognition, context restrictions, URL deduplication, membership preservation, CSV escaping, concurrent writes, explicit storage errors, and collection name detection.
 
 Browser checks using synthetic saved-page fixtures and mocked extension APIs passed for dynamically loaded links, deduplication, Stop/restart, navigation shutdown, collection filtering, search, and CSV/JSON downloads. Auto-scroll fixture checks passed for document scrolling (30/30 items, stopped at end), an inner scrolling container with virtualization that removes old items (60/60 captured with only 12 left in the DOM), pausing while the tab is hidden, and stopping with Esc. These checks do not establish compatibility with live Meta pages or replace loading the extension in Chrome/Edge.
 

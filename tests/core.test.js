@@ -70,3 +70,34 @@ test("CSV preserves membership rows, escapes quotes and neutralizes formulas", (
   assert.ok(csv.includes('"\' =HYPERLINK(""bad"")"'));
   assert.equal(csv.match(/https:\/\/www.instagram.com\/p\/ABC\//g).length, 2);
 });
+
+test("Instagram name detection prefers page text matching the URL slug", () => {
+  const url = "https://www.instagram.com/alex/saved/weekend-trips/17900000000/";
+  assert.deepEqual(core.collectionNameFromPage({ url, headings: ["alex"], texts: ["Saved", "Weekend Trips!", "Weekend"] }),
+    { name: "Weekend Trips!", source: "page" });
+  assert.deepEqual(core.collectionNameFromPage({ url, texts: ["alex", "Unrelated"] }),
+    { name: "Weekend trips", source: "url" });
+  assert.deepEqual(core.collectionNameFromPage({
+    url: "https://www.instagram.com/alex/saved/%E0%A4%96%E0%A4%BE%E0%A4%A8%E0%A4%BE/1/", texts: ["खाना"]
+  }), { name: "खाना", source: "page" });
+  assert.equal(core.collectionNameFromPage({ url: "https://www.instagram.com/alex/saved/" }), null);
+  assert.equal(core.collectionNameFromPage({ url: "https://www.instagram.com/saved/saved/" }), null);
+});
+
+test("Facebook name detection skips generic headings and overlong text", () => {
+  const url = "https://www.facebook.com/saved/?list_id=123";
+  assert.deepEqual(core.collectionNameFromPage({ url, headings: ["Saved", " All ", "x".repeat(121), "  Recipes   to try "] }),
+    { name: "Recipes to try", source: "page" });
+  assert.equal(core.collectionNameFromPage({ url, headings: ["Saved", "Your collections"] }), null);
+  assert.equal(core.collectionNameFromPage({ url: "https://example.com/saved/", headings: ["Recipes"] }), null);
+});
+
+test("finds the most recent collection previously captured from the same page", () => {
+  const library = core.emptyLibrary();
+  const sourceUrl = "https://www.instagram.com/alex/saved/trips/1/";
+  core.mergeCapture(library, { sourceUrl, collectionName: "Trips", links: [] }, "2026-01-01T00:00:00Z");
+  core.mergeCapture(library, { sourceUrl, collectionName: "Weekend Trips", links: [] }, "2026-01-02T00:00:00Z");
+  assert.equal(core.findCollectionForSource(library, sourceUrl + "#top").name, "Weekend Trips");
+  assert.equal(core.findCollectionForSource(library, "https://www.instagram.com/alex/saved/other/2/"), null);
+  assert.equal(core.findCollectionForSource(undefined, sourceUrl), null);
+});

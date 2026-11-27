@@ -6,6 +6,13 @@ const stopButton = document.getElementById("stop");
 const nameInput = document.getElementById("collection");
 const autoScrollInput = document.getElementById("autoscroll");
 const consent = document.getElementById("consent");
+const nameHint = document.getElementById("name-hint");
+const NAME_HINTS = {
+  library: "Matches your earlier capture of this page. New links will be added to it.",
+  page: "Detected from the page. Check it before starting.",
+  url: "Detected from the URL. Capitalization or punctuation may differ from the original name.",
+  none: "Couldn't detect the collection name. Enter it manually."
+};
 let tabId;
 let supported = false;
 let running = false;
@@ -35,6 +42,21 @@ function showState(state) {
   updateControls();
 }
 
+async function suggestName(state, url) {
+  if (state.running || nameInput.value.trim()) return;
+  let suggestion = state.detectedName;
+  try {
+    const stored = await chrome.storage.local.get("library");
+    const previous = CollectionLinksCore.findCollectionForSource(stored.library, url);
+    if (previous) suggestion = { name: previous.name, source: "library" };
+  } catch (error) {
+    console.error("ReelShelf:", error);
+  }
+  if (suggestion?.name) nameInput.value = suggestion.name;
+  nameHint.textContent = NAME_HINTS[suggestion?.name ? suggestion.source : "none"];
+  updateControls();
+}
+
 async function initialize() {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -45,7 +67,9 @@ async function initialize() {
     tabId = tab.id;
     await chrome.scripting.executeScript({ target: { tabId }, files: ["core.js", "content.js"] });
     supported = true;
-    showState(await send("status"));
+    const state = await send("status");
+    showState(state);
+    await suggestName(state, tab.url);
   } catch (error) {
     statusElement.textContent = `Unable to connect: ${error.message}`;
     supported = false;
@@ -64,7 +88,10 @@ async function act(action) {
   }
 }
 
-nameInput.addEventListener("input", updateControls);
+nameInput.addEventListener("input", () => {
+  nameHint.textContent = "";
+  updateControls();
+});
 consent.addEventListener("change", updateControls);
 startButton.addEventListener("click", () => act("start"));
 stopButton.addEventListener("click", () => act("stop"));

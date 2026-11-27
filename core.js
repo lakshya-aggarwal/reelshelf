@@ -138,7 +138,70 @@
     return [fields.join(","), ...rows.map(row => fields.map(field => cell(row[field])).join(","))].join("\r\n");
   }
 
-  const api = { platformFor, savedPage, normalizeLink, emptyLibrary, mergeCapture, rowsFor, csvFor };
+  const GENERIC_HEADINGS = new Set([
+    "saved", "saved items", "all", "all saved", "collections", "your collections", "my collections",
+    "recent", "see all", "facebook", "instagram"
+  ]);
+
+  function slugify(text) {
+    return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
+  }
+
+  function cleanName(text) {
+    if (typeof text !== "string") return "";
+    const name = text.replace(/\s+/g, " ").trim();
+    return name.length <= 120 ? name : "";
+  }
+
+  // Suggests a collection name from the page. Instagram encodes the name as a URL slug
+  // (/{user}/saved/{slug}/{id}/), so page text is only trusted when it matches that slug.
+  function collectionNameFromPage({ url, headings = [], texts = [] }) {
+    const platform = savedPage(url);
+    if (!platform) return null;
+    if (platform === "instagram") {
+      const parts = new URL(url).pathname.split("/").filter(Boolean);
+      const raw = parts[1] === "saved" ? parts[2] : undefined;
+      if (!raw) return null;
+      let slug;
+      try {
+        slug = decodeURIComponent(raw);
+      } catch {
+        slug = raw;
+      }
+      const target = slugify(slug);
+      if (!target) return null;
+      for (const candidate of [...headings, ...texts]) {
+        const name = cleanName(candidate);
+        if (name && slugify(name) === target) return { name, source: "page" };
+      }
+      const words = slug.replace(/[-_]+/g, " ").trim();
+      const name = cleanName(words.charAt(0).toUpperCase() + words.slice(1));
+      return name ? { name, source: "url" } : null;
+    }
+    for (const candidate of headings) {
+      const name = cleanName(candidate);
+      if (name && !GENERIC_HEADINGS.has(name.toLowerCase())) return { name, source: "page" };
+    }
+    return null;
+  }
+
+  function findCollectionForSource(library, rawUrl) {
+    const platform = savedPage(rawUrl);
+    if (!platform) return null;
+    const source = new URL(rawUrl);
+    source.hash = "";
+    let match = null;
+    for (const collection of Object.values(library?.collections || {})) {
+      if (collection.platform !== platform || !collection.sourceUrls.includes(source.href)) continue;
+      if (!match || collection.updatedAt > match.updatedAt) match = collection;
+    }
+    return match;
+  }
+
+  const api = {
+    platformFor, savedPage, normalizeLink, emptyLibrary, mergeCapture, rowsFor, csvFor,
+    collectionNameFromPage, findCollectionForSource
+  };
   root.CollectionLinksCore = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(globalThis);
