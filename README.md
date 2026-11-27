@@ -1,6 +1,6 @@
 # ReelShelf
 
-An experimental, local-only Chrome / Edge Manifest V3 extension for capturing loaded post and reel links from a saved collection. No build step, dependencies, backend, credentials, cookie access, private API calls, or automatic scrolling.
+An experimental, local-only Chrome / Edge Manifest V3 extension for capturing loaded post and reel links from a saved collection, with optional paced auto-scrolling. No build step, dependencies, backend, credentials, cookie access, or private API calls.
 
 ## Install
 
@@ -13,9 +13,18 @@ An experimental, local-only Chrome / Edge Manifest V3 extension for capturing lo
 
 1. Sign in normally and open **one specific collection** under Saved on Facebook or Instagram.
 2. Open the extension and enter the collection's exact name.
-3. Read the policy notice, confirm the collection, and choose **Start capture**.
-4. Scroll the page manually. The status overlay shows the stored link count.
-5. Choose **Stop capture**, then **Open library** to browse or export.
+3. Leave **Auto-scroll** checked to let ReelShelf scroll for you, or uncheck it to scroll manually.
+4. Read the policy notice, confirm the collection, and choose **Start capture**.
+5. Keep the tab visible. The status overlay shows the stored link count.
+6. Capture stops by itself when auto-scroll reaches the end, or choose **Stop capture** / press **Esc**. Then choose **Open library** to browse or export.
+
+### Auto-scroll behavior
+
+- Scrolls the page (or the inner scrolling container holding the links) to the bottom, then waits a randomized 1.5–3 seconds for new items.
+- If nothing new loads, it nudges up slightly and retries. After 4 consecutive attempts with no new links and no page growth, it stops and reports "Reached the end".
+- Pauses while the tab is hidden and resumes when it becomes visible again.
+- Stops after 400 scroll steps as a safety cap. Start again with the same collection name to continue; items merge into the same collection.
+- "Reached the end" is a heuristic: a slow network or a loading failure can end it early. Compare the count with the collection before relying on it.
 
 Only HTTPS saved-page routes containing a `saved` path segment are supported. This is a route guard, not proof that the page is an individual collection. Do not start on All Saved unless you deliberately want that entire view filed under one name. Collection identity is the platform plus your exact, case-sensitive name: reuse the same name to merge captures, use distinct names for distinct collections. Names are supplied by you, not discovered automatically.
 
@@ -37,7 +46,7 @@ This is a prototype, not a verified complete crawler. Only recognized links pres
 
 The extension has not yet been validated against live authenticated Facebook or Instagram collections. It does not infer collection privacy, bypass access controls, download media, or grant recipients access to private posts.
 
-Meta's automated data collection rules may require prior permission even for logged-in, user-initiated capture. Local processing, manual scrolling, or acknowledgment of a notice does not establish authorization. Review the applicable terms and obtain necessary permission before use or distribution:
+Meta's automated data collection rules may require prior permission even for logged-in, user-initiated capture. Auto-scroll automates page loading and makes the capture more clearly automated; it may also trigger rate limits or account restrictions. Local processing, pacing, manual scrolling, or acknowledgment of a notice does not establish authorization. Review the applicable terms and obtain necessary permission before use or distribution:
 
 - [Meta automated data collection guidance](https://developers.secure.facebook.com/documentation/development/terms-and-policies/automated-data-collection.md)
 - [Chrome Web Store user data requirements](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq/)
@@ -52,6 +61,6 @@ This development README is not a substitute for a hosted privacy policy and stor
 
 Run `npm test` with a modern Node.js version. Tests cover URL recognition, context restrictions, URL deduplication, membership preservation, CSV escaping, concurrent writes, and explicit storage errors.
 
-Browser checks using synthetic saved-page fixtures and mocked extension APIs passed for dynamically loaded links, deduplication, Stop/restart, navigation shutdown, collection filtering, search, and CSV/JSON downloads. These checks do not establish compatibility with live Meta pages or replace loading the extension in Chrome/Edge.
+Browser checks using synthetic saved-page fixtures and mocked extension APIs passed for dynamically loaded links, deduplication, Stop/restart, navigation shutdown, collection filtering, search, and CSV/JSON downloads. Auto-scroll fixture checks passed for document scrolling (30/30 items, stopped at end), an inner scrolling container with virtualization that removes old items (60/60 captured with only 12 left in the DOM), pausing while the tab is hidden, and stopping with Esc. These checks do not establish compatibility with live Meta pages or replace loading the extension in Chrome/Edge.
 
 For live acceptance testing, use two known collections, a post saved to both, an unfiled item, and enough items to require scrolling. Compare every exported URL and membership against the source. Test Stop, page navigation, reload, and a changed/unsupported layout. Do not claim completeness until these checks pass.

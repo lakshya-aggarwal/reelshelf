@@ -10,10 +10,11 @@
 </head>
 <body class="popup">
   <h1>ReelShelf</h1>
-  <p>Open one saved collection on Facebook or Instagram. Enter its exact name, then scroll manually while capturing.</p>
+  <p>Open one saved collection on Facebook or Instagram and enter its exact name. ReelShelf can scroll the collection for you, or you can scroll manually.</p>
   <label for="collection">Collection name</label>
   <input id="collection" maxlength="120" placeholder="For example: Recipes">
-  <p class="notice">Only loaded links are captured. Meta may require permission for automated collection, even on your own account.</p>
+  <label class="consent"><input id="autoscroll" type="checkbox" checked> Auto-scroll until no new items load. Keep the tab visible; press Esc to stop.</label>
+  <p class="notice">Only loaded links are captured. Auto-scroll automates page loading. Meta may require permission for automated collection and may rate-limit or restrict accounts, even for your own saves.</p>
   <label class="consent"><input id="consent" type="checkbox"> I understand the policy risk and confirm this is the collection I want to capture.</label>
   <div class="actions">
     <button id="start" disabled>Start capture</button>

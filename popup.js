@@ -4,6 +4,7 @@ const statusElement = document.getElementById("status");
 const startButton = document.getElementById("start");
 const stopButton = document.getElementById("stop");
 const nameInput = document.getElementById("collection");
+const autoScrollInput = document.getElementById("autoscroll");
 const consent = document.getElementById("consent");
 let tabId;
 let supported = false;
@@ -13,10 +14,13 @@ function updateControls() {
   startButton.disabled = !supported || running || !consent.checked || !nameInput.value.trim();
   stopButton.disabled = !supported || !running;
   nameInput.disabled = running;
+  autoScrollInput.disabled = running;
 }
 
 async function send(action) {
-  const response = await chrome.tabs.sendMessage(tabId, { action, collectionName: nameInput.value.trim() });
+  const response = await chrome.tabs.sendMessage(tabId, {
+    action, collectionName: nameInput.value.trim(), autoScroll: autoScrollInput.checked
+  });
   if (!response?.ok) throw new Error(response?.error || "The page did not respond.");
   return response;
 }
@@ -24,9 +28,10 @@ async function send(action) {
 function showState(state) {
   running = state.running;
   if (state.collectionName) nameInput.value = state.collectionName;
+  if (running) autoScrollInput.checked = state.autoScroll;
   statusElement.textContent = state.error || (running
-    ? `Capturing ${state.collectionName}. ${state.total} links stored. Scroll the page manually.`
-    : "Ready. Captures are partial; open the library to view stored links.");
+    ? `Capturing ${state.collectionName}. ${state.total} links stored. ${state.autoScroll ? "Auto-scrolling; keep the tab visible." : "Scroll the page manually."}`
+    : state.notice || "Ready. Captures may be partial; open the library to view stored links.");
   updateControls();
 }
 
