@@ -21,7 +21,7 @@ An experimental, local-only Chrome / Edge Manifest V3 extension for capturing lo
 ### Auto-scroll behavior
 
 - Scrolls the page (or the inner scrolling container holding the links) to the bottom, then waits a randomized 1.5–3 seconds for new items.
-- If nothing new loads, it nudges up slightly and retries. After 4 consecutive attempts with no new links and no page growth, it stops and reports "Reached the end".
+- If nothing new loads, it nudges up slightly and retries. After 2 consecutive attempts with no new links and no page growth, it stops and reports "Reached the end".
 - Pauses while the tab is hidden and resumes when it becomes visible again.
 - Stops after 400 scroll steps as a safety cap. Start again with the same collection name to continue; items merge into the same collection.
 - "Reached the end" is a heuristic: a slow network or a loading failure can end it early. Compare the count with the collection before relying on it.

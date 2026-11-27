@@ -374,7 +374,7 @@
   }
 
   const api = {
-    CONTENT_VERSION: 3,
+    CONTENT_VERSION: 4,
     platformFor, savedPage, normalizeLink, emptyLibrary, migrateLibrary, mergeCapture, assignAccount, rowsFor, csvFor,
     collectionNameFromPage, findCollectionForSource, instagramAccountFromUrl, facebookAccountFromScripts
   };

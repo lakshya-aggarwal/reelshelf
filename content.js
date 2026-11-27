@@ -5,7 +5,7 @@
   // A newer build was injected into a tab that still runs an older copy: retire the old one.
   globalThis.reelShelfContent?.teardown();
 
-  const IDLE_LIMIT = 4;
+  const IDLE_LIMIT = 2;
   const MAX_STEPS = 400;
   const state = {
     running: false, autoScroll: false, collectionName: "", account: { id: "", name: "" },
