@@ -1,0 +1,144 @@
+(function (root) {
+  "use strict";
+
+  function platformFor(hostname) {
+    if (hostname === "instagram.com" || hostname === "www.instagram.com") return "instagram";
+    if (["facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com"].includes(hostname)) return "facebook";
+    return null;
+  }
+
+  function savedPage(rawUrl) {
+    const url = new URL(rawUrl);
+    const platform = platformFor(url.hostname);
+    return url.protocol === "https:" && platform && /(^|\/)saved(\/|$)/.test(url.pathname)
+      ? platform
+      : null;
+  }
+
+  function normalizeLink(rawUrl, baseUrl) {
+    let url;
+    try {
+      url = new URL(rawUrl, baseUrl);
+    } catch {
+      return null;
+    }
+    if (url.protocol !== "https:") return null;
+    const platform = platformFor(url.hostname);
+    if (!platform) return null;
+    const path = url.pathname;
+    if (platform === "instagram") {
+      const match = path.match(/^\/(p|reel|reels)\/([A-Za-z0-9_-]+)\/?$/);
+      if (!match) return null;
+      const kind = match[1] === "p" ? "post" : "reel";
+      return {
+        platform, type: kind,
+        url: `https://www.instagram.com/${kind === "reel" ? "reel" : "p"}/${match[2]}/`
+      };
+    }
+    let canonicalPath;
+    let query = "";
+    let type = "post";
+    const reel = path.match(/^\/reel\/(\d+)\/?$/);
+    const post = path.match(/^\/([^/]+)\/posts\/([A-Za-z0-9_-]+)\/?$/);
+    const groupPost = path.match(/^\/groups\/([^/]+)\/(?:posts|permalink)\/(\d+)\/?$/);
+    const video = path.match(/^\/([^/]+)\/videos\/(\d+)\/?$/);
+    if (reel) {
+      canonicalPath = `/reel/${reel[1]}/`;
+      type = "reel";
+    } else if (groupPost) {
+      canonicalPath = `/groups/${groupPost[1]}/posts/${groupPost[2]}/`;
+    } else if (post) {
+      canonicalPath = `/${post[1]}/posts/${post[2]}/`;
+    } else if (video) {
+      canonicalPath = `/${video[1]}/videos/${video[2]}/`;
+      type = "video";
+    } else if (["/story.php", "/permalink.php"].includes(path)) {
+      const story = url.searchParams.get("story_fbid");
+      const owner = url.searchParams.get("id");
+      if (!story || !owner || !/^[A-Za-z0-9_-]+$/.test(story) || !/^\d+$/.test(owner)) return null;
+      canonicalPath = "/permalink.php";
+      query = `?story_fbid=${encodeURIComponent(story)}&id=${owner}`;
+    } else if (["/watch", "/watch/", "/video.php"].includes(path)) {
+      const id = url.searchParams.get("v");
+      if (!id || !/^\d+$/.test(id)) return null;
+      canonicalPath = "/watch/";
+      query = `?v=${id}`;
+      type = "video";
+    } else {
+      return null;
+    }
+    return { platform, type, url: `https://www.facebook.com${canonicalPath}${query}` };
+  }
+
+  function emptyLibrary() {
+    return { version: 1, items: {}, collections: {} };
+  }
+
+  function mergeCapture(library, capture, now = new Date().toISOString()) {
+    const platform = savedPage(capture.sourceUrl);
+    const name = typeof capture.collectionName === "string" ? capture.collectionName.trim() : "";
+    if (!platform || !name || name.length > 120 || !Array.isArray(capture.links)) {
+      throw new Error("Invalid collection capture.");
+    }
+    const collectionId = JSON.stringify([platform, name]);
+    let collection = library.collections[collectionId];
+    if (!collection) {
+      collection = { id: collectionId, platform, name, itemIds: [], sourceUrls: [], updatedAt: now };
+      library.collections[collectionId] = collection;
+    }
+    const source = new URL(capture.sourceUrl);
+    source.hash = "";
+    if (!collection.sourceUrls.includes(source.href)) collection.sourceUrls.push(source.href);
+    const membership = new Set(collection.itemIds);
+    let addedItems = 0;
+    let addedMemberships = 0;
+    for (const raw of capture.links) {
+      if (typeof raw !== "string") continue;
+      const link = normalizeLink(raw, capture.sourceUrl);
+      if (!link || link.platform !== platform) continue;
+      const id = `${platform}:${link.url}`;
+      if (!library.items[id]) {
+        library.items[id] = { id, ...link, firstCapturedAt: now };
+        addedItems++;
+      }
+      library.items[id].lastCapturedAt = now;
+      if (!membership.has(id)) {
+        collection.itemIds.push(id);
+        membership.add(id);
+        addedMemberships++;
+      }
+    }
+    collection.updatedAt = now;
+    return { library, addedItems, addedMemberships, collectionTotal: collection.itemIds.length };
+  }
+
+  function rowsFor(library, collectionId = "") {
+    const rows = [];
+    for (const collection of Object.values(library.collections)) {
+      if (collectionId && collection.id !== collectionId) continue;
+      for (const id of collection.itemIds) {
+        const item = library.items[id];
+        if (item) rows.push({
+          platform: item.platform, collection: collection.name, url: item.url,
+          type: item.type, firstCapturedAt: item.firstCapturedAt, lastCapturedAt: item.lastCapturedAt
+        });
+      }
+    }
+    return rows;
+  }
+
+  function csvFor(rows) {
+    const fields = ["platform", "collection", "url", "type", "firstCapturedAt", "lastCapturedAt"];
+    function cell(value) {
+      let text = String(value ?? "");
+      // Neutralize spreadsheet formulas in user-controlled collection names.
+      if (/^[\s]*[=+\-@]/.test(text)) text = "'" + text;
+      return `"${text.replace(/"/g, '""')}"`;
+    }
+    return [fields.join(","), ...rows.map(row => fields.map(field => cell(row[field])).join(","))].join("\r\n");
+  }
+
+  const api = { platformFor, savedPage, normalizeLink, emptyLibrary, mergeCapture, rowsFor, csvFor };
+  root.CollectionLinksCore = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(globalThis);

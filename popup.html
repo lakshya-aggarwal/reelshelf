@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ReelShelf</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="core.js" defer></script>
+  <script src="popup.js" defer></script>
+</head>
+<body class="popup">
+  <h1>ReelShelf</h1>
+  <p>Open one saved collection on Facebook or Instagram. Enter its exact name, then scroll manually while capturing.</p>
+  <label for="collection">Collection name</label>
+  <input id="collection" maxlength="120" placeholder="For example: Recipes">
+  <p class="notice">Only loaded links are captured. Meta may require permission for automated collection, even on your own account.</p>
+  <label class="consent"><input id="consent" type="checkbox"> I understand the policy risk and confirm this is the collection I want to capture.</label>
+  <div class="actions">
+    <button id="start" disabled>Start capture</button>
+    <button id="stop" disabled>Stop</button>
+    <button id="library">Open library</button>
+  </div>
+  <p id="status" role="status" aria-live="polite">Checking the current tab...</p>
+</body>
+</html>

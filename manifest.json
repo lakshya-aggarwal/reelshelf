@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "ReelShelf",
+  "version": "0.1.0",
+  "description": "Capture loaded links from your open saved collection and export a local library.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "ReelShelf" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  }
+}

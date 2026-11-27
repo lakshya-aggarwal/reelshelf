@@ -1,0 +1,57 @@
+# ReelShelf
+
+An experimental, local-only Chrome / Edge Manifest V3 extension for capturing loaded post and reel links from a saved collection. No build step, dependencies, backend, credentials, cookie access, private API calls, or automatic scrolling.
+
+## Install
+
+1. Open `chrome://extensions` (or `edge://extensions`).
+2. Enable **Developer mode**.
+3. Choose **Load unpacked** and select this directory.
+4. Pin **ReelShelf** to the toolbar.
+
+## Capture
+
+1. Sign in normally and open **one specific collection** under Saved on Facebook or Instagram.
+2. Open the extension and enter the collection's exact name.
+3. Read the policy notice, confirm the collection, and choose **Start capture**.
+4. Scroll the page manually. The status overlay shows the stored link count.
+5. Choose **Stop capture**, then **Open library** to browse or export.
+
+Only HTTPS saved-page routes containing a `saved` path segment are supported. This is a route guard, not proof that the page is an individual collection. Do not start on All Saved unless you deliberately want that entire view filed under one name. Collection identity is the platform plus your exact, case-sensitive name: reuse the same name to merge captures, use distinct names for distinct collections. Names are supplied by you, not discovered automatically.
+
+Navigation stops capture; reloading requires restarting it. An in-flight batch may finish saving after Stop. Capture watches added DOM links, not private application state or network responses. If a platform does not expose a collection on desktop or uses a different route, this prototype cannot capture it.
+
+## Library and exports
+
+- Data stays in extension local storage in this browser profile, not Chrome Sync.
+- Items are deduplicated by normalized URL. Membership in multiple collections is preserved.
+- CSV exports the currently filtered rows: one row per collection membership.
+- JSON exports the full versioned library, including collections and membership IDs. Restore/import is not implemented yet.
+- First/last captured timestamps are **not** original saved dates.
+- Stop captures in every tab before clearing the library. Active captures may add data again.
+- Uninstalling the extension removes its storage. Export a backup first.
+
+## Limitations and policy
+
+This is a prototype, not a verified complete crawler. Only recognized links present in the main content DOM are captured. Virtualized/unloaded items, linkless cards, share redirects, photos using unsupported URL forms, and changed platform layouts can be missed. Facebook URL aliases may remain separate items. A zero count is not proof of an empty collection. Unrelated links rendered in the same main region may be included. Review exports before relying on them.
+
+The extension has not yet been validated against live authenticated Facebook or Instagram collections. It does not infer collection privacy, bypass access controls, download media, or grant recipients access to private posts.
+
+Meta's automated data collection rules may require prior permission even for logged-in, user-initiated capture. Local processing, manual scrolling, or acknowledgment of a notice does not establish authorization. Review the applicable terms and obtain necessary permission before use or distribution:
+
+- [Meta automated data collection guidance](https://developers.secure.facebook.com/documentation/development/terms-and-policies/automated-data-collection.md)
+- [Chrome Web Store user data requirements](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq/)
+
+## Privacy
+
+The extension stores collection names, normalized content URLs, source saved-page URLs, content types, and capture timestamps locally. Source URLs can contain account or collection identifiers. It sends no data to a developer server and includes no analytics. Opening an exported link makes a normal request to the destination site. Only `activeTab`, `scripting`, and `storage` permissions are requested. Capture begins only after an explicit Start action.
+
+This development README is not a substitute for a hosted privacy policy and store disclosures before publication.
+
+## Validation
+
+Run `npm test` with a modern Node.js version. Tests cover URL recognition, context restrictions, URL deduplication, membership preservation, CSV escaping, concurrent writes, and explicit storage errors.
+
+Browser checks using synthetic saved-page fixtures and mocked extension APIs passed for dynamically loaded links, deduplication, Stop/restart, navigation shutdown, collection filtering, search, and CSV/JSON downloads. These checks do not establish compatibility with live Meta pages or replace loading the extension in Chrome/Edge.
+
+For live acceptance testing, use two known collections, a post saved to both, an unfiled item, and enough items to require scrolling. Compare every exported URL and membership against the source. Test Stop, page navigation, reload, and a changed/unsupported layout. Do not claim completeness until these checks pass.

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ReelShelf - Library</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="core.js" defer></script>
+  <script src="library.js" defer></script>
+</head>
+<body class="library">
+  <h1>Your collection links</h1>
+  <p>Local to this browser profile. These are URL references, not media backups. Collection names are supplied by you; completeness is not verified.</p>
+  <p class="notice">Stop all captures before clearing the library. An active capture can add links again.</p>
+  <div class="filters">
+    <div><label for="collection">Collection</label><select id="collection"><option value="">All collections</option></select></div>
+    <div><label for="search">Search names or URLs</label><input id="search" type="search"></div>
+  </div>
+  <div class="actions">
+    <button id="csv">Export displayed CSV</button>
+    <button id="json">Export full JSON backup</button>
+    <button id="clear" class="danger">Clear library</button>
+  </div>
+  <p id="status" role="status" aria-live="polite"></p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Platform</th><th>Collection</th><th>Type</th><th>URL</th><th>First captured</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</body>
+</html>

@@ -1,0 +1,78 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const core = require("../core.js");
+
+function worker() {
+  let library = core.emptyLibrary();
+  let listener;
+  let failWrite = false;
+  const errors = [];
+  const context = {
+    CollectionLinksCore: core,
+    importScripts() {},
+    console: { error(...args) { errors.push(args); } },
+    chrome: {
+      runtime: {
+        getURL: name => `chrome-extension://test/${name}`,
+        onMessage: { addListener(fn) { listener = fn; } }
+      },
+      storage: {
+        local: {
+          async get() { return { library: structuredClone(library) }; },
+          async set(value) {
+            if (failWrite) throw new Error("Storage quota exceeded");
+            library = structuredClone(value.library);
+          }
+        }
+      }
+    }
+  };
+  vm.runInNewContext(fs.readFileSync(require.resolve("../background.js"), "utf8"), context);
+  return {
+    send(message, sender = { tab: { id: 1 }, url: "https://www.instagram.com/user/saved/recipes/" }) {
+      return new Promise(resolve => listener(message, sender, resolve));
+    },
+    library: () => library,
+    failWrites(value) { failWrite = value; },
+    errors
+  };
+}
+
+test("concurrent capture batches preserve every item and collection membership", async () => {
+  const background = worker();
+  const results = await Promise.all([
+    background.send({ action: "capture", collectionName: "Recipes", links: ["https://instagram.com/reel/ABC/"] }),
+    background.send({ action: "capture", collectionName: "Recipes", links: ["https://instagram.com/p/SECOND/"] }),
+    background.send({ action: "capture", collectionName: "Weekend", links: ["https://instagram.com/reel/ABC/"] })
+  ]);
+  assert.ok(results.every(result => result.ok));
+  assert.equal(Object.keys(background.library().items).length, 2);
+  assert.equal(core.rowsFor(background.library()).length, 3);
+});
+
+test("storage failures are reported and subsequent batches can recover", async () => {
+  const background = worker();
+  const capture = { action: "capture", collectionName: "Recipes", links: ["https://instagram.com/reel/ABC/"] };
+  background.failWrites(true);
+  const failed = await background.send(capture);
+  assert.equal(failed.ok, false);
+  assert.equal(failed.error, "Storage quota exceeded");
+  assert.equal(background.errors.length, 1);
+  assert.equal(Object.keys(background.library().items).length, 0);
+  background.failWrites(false);
+  assert.equal((await background.send(capture)).ok, true);
+  assert.equal(Object.keys(background.library().items).length, 1);
+});
+
+test("only supported page senders can capture and only the library can delete", async () => {
+  const background = worker();
+  const capture = { action: "capture", collectionName: "Recipes", links: ["https://instagram.com/reel/ABC/"] };
+  assert.equal((await background.send(capture, { tab: { id: 1 }, url: "https://example.com/saved/" })).ok, false);
+  await background.send(capture);
+  assert.equal((await background.send({ action: "clearLibrary" })).ok, false);
+  assert.equal(Object.keys(background.library().items).length, 1);
+  assert.equal((await background.send({ action: "clearLibrary" }, { url: "chrome-extension://test/library.html" })).ok, true);
+  assert.equal(Object.keys(background.library().items).length, 0);
+});
