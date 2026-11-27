@@ -1,4 +1,5 @@
-importScripts("core.js");
+// Chrome runs this as a service worker; Firefox and Zen run it as an event page after loading core.js from the manifest.
+if (typeof importScripts === "function") importScripts("core.js");
 
 let queue = Promise.resolve();
 

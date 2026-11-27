@@ -1,13 +1,40 @@
 # ReelShelf
 
-An experimental, local-only Chrome / Edge Manifest V3 extension for capturing loaded post and reel links from a saved collection, with optional paced auto-scrolling. No build step, dependencies, backend, credentials, cookie access, or private API calls.
+An experimental, local-only Manifest V3 extension for Chrome, Edge, Firefox, and Firefox-based browsers such as Zen. It captures loaded post and reel links from a saved collection, with optional paced auto-scrolling. No build step, runtime dependencies, backend, credentials, cookie access, or private API calls. One codebase and one `manifest.json` serve every browser.
 
 ## Install
+
+### Chrome / Edge
 
 1. Open `chrome://extensions` (or `edge://extensions`).
 2. Enable **Developer mode**.
 3. Choose **Load unpacked** and select this directory.
 4. Pin **ReelShelf** to the toolbar.
+
+Chrome shows warnings for the Firefox-only manifest keys (`background.scripts`, `browser_specific_settings`). They are expected and harmless: Chrome ignores those keys and runs `background.js` as a service worker.
+
+### Firefox / Zen (Firefox 140 or later)
+
+**Quick test (removed when the browser restarts):**
+
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Choose **Load Temporary Add-on…** and select `manifest.json` in this directory.
+3. Pin **ReelShelf** from the extensions menu in the toolbar.
+
+**Permanent install:** release builds of Firefox and Firefox-based browsers only keep add-ons signed by Mozilla. Signing for personal use is free and doesn't publish the add-on:
+
+1. Create API credentials at [addons.mozilla.org/developers/addon/api/key](https://addons.mozilla.org/developers/addon/api/key/).
+2. Run `npm install`, then `npx web-ext sign --channel=unlisted --api-key=<JWT issuer> --api-secret=<JWT secret>` (or `npm run sign:firefox` with `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` set). Keep the credentials out of the repository.
+3. Open the signed `.xpi` from `web-ext-artifacts/` in Zen or Firefox and confirm the install.
+
+Increase `version` in `manifest.json` before signing an update; Mozilla rejects a version that was already signed.
+
+In Firefox and Zen, the background code runs as an event page from `background.scripts` (with `core.js` loaded first) instead of a service worker. Data is stored per browser profile, so Chrome and Zen keep separate libraries; use the exports to combine them.
+
+### Firefox tooling
+
+- `npm run lint:firefox` checks the extension with Mozilla's add-on linter. One warning is expected: Firefox ignores `background.service_worker`, which is there for Chrome.
+- `npm run build:firefox` writes a zip to `web-ext-artifacts/` (tests and tooling files are excluded).
 
 ## Capture
 
@@ -77,6 +104,7 @@ Meta's automated data collection rules may require prior permission even for log
 
 - [Meta automated data collection guidance](https://developers.secure.facebook.com/documentation/development/terms-and-policies/automated-data-collection.md)
 - [Chrome Web Store user data requirements](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq/)
+- [Firefox add-on policies](https://extensionworkshop.com/documentation/publish/add-on-policies/)
 
 ## Privacy
 
@@ -88,6 +116,6 @@ This development README is not a substitute for a hosted privacy policy and stor
 
 Run `npm test` with a modern Node.js version. Tests cover URL recognition, context restrictions, URL deduplication, membership preservation, CSV escaping, concurrent writes, explicit storage errors, collection name detection, account detection, per-account separation, migration of libraries saved without accounts, and manual account assignment.
 
-Browser checks using synthetic saved-page fixtures and mocked extension APIs passed for dynamically loaded links, deduplication, Stop/restart, navigation shutdown, collection filtering, search, and CSV/JSON downloads. Auto-scroll fixture checks passed for document scrolling (30/30 items, stopped at end), an inner scrolling container with virtualization that removes old items (60/60 captured with only 12 left in the DOM), pausing while the tab is hidden, and stopping with Esc. These checks do not establish compatibility with live Meta pages or replace loading the extension in Chrome/Edge.
+Browser checks using synthetic saved-page fixtures and mocked extension APIs passed for dynamically loaded links, deduplication, Stop/restart, navigation shutdown, collection filtering, search, and CSV/JSON downloads. Auto-scroll fixture checks passed for document scrolling (30/30 items, stopped at end), an inner scrolling container with virtualization that removes old items (60/60 captured with only 12 left in the DOM), pausing while the tab is hidden, and stopping with Esc. These checks ran in Chromium and do not establish compatibility with live Meta pages or replace loading the extension in Chrome, Edge, Firefox, or Zen. For Firefox and Zen, `npm run lint:firefox` passes with 0 errors and a unit test covers the event-page background (no `importScripts`); the extension has not yet been run in a live Firefox or Zen browser.
 
 For live acceptance testing, use two known collections, a post saved to both, an unfiled item, and enough items to require scrolling. Compare every exported URL and membership against the source. Test Stop, page navigation, reload, and a changed/unsupported layout. Do not claim completeness until these checks pass.

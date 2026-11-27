@@ -110,3 +110,24 @@ test("migrates a stored v1 library at startup and assigns accounts only from the
   assert.equal(assigned.ok, true);
   assert.deepEqual(library.collections[assigned.collectionId].account, { id: "", name: "Personal" });
 });
+
+test("runs as a Firefox/Zen event page, where core.js is preloaded and importScripts doesn't exist", async () => {
+  let listener;
+  let library;
+  const context = {
+    CollectionLinksCore: core, URL, console: { error() {} },
+    chrome: {
+      runtime: { id: "test", getURL: name => `moz-extension://uuid/${name}`, onMessage: { addListener(fn) { listener = fn; } } },
+      storage: { local: { async get() { return { library }; }, async set(value) { library = structuredClone(value.library); } } }
+    }
+  };
+  vm.runInNewContext(fs.readFileSync(require.resolve("../background.js"), "utf8"), context);
+  const response = await new Promise(resolve => listener(
+    { action: "capture", collectionName: "Recipes", links: ["https://www.instagram.com/reel/ABC/"] },
+    { id: "test", tab: { id: 1 }, url: "https://www.instagram.com/user/saved/recipes/1/" }, resolve));
+  assert.equal(response.ok, true);
+  assert.equal(core.rowsFor(library)[0].account, "user");
+  const cleared = await new Promise(resolve => listener({ action: "clearLibrary" },
+    { id: "test", tab: { id: 2 }, url: "moz-extension://uuid/library.html" }, resolve));
+  assert.equal(cleared.ok, true);
+});

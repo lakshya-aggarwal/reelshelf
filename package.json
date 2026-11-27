@@ -2,5 +2,13 @@
   "name": "reelshelf",
   "version": "0.1.0",
   "private": true,
-  "scripts": { "test": "node --test tests/*.test.js" }
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "lint:firefox": "web-ext lint",
+    "build:firefox": "web-ext build",
+    "sign:firefox": "web-ext sign --channel=unlisted"
+  },
+  "devDependencies": {
+    "web-ext": "^10.8.0"
+  }
 }
