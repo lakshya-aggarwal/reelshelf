@@ -167,8 +167,8 @@ test("keeps collections with the same name separate per account and exports acco
   assert.deepEqual(rows.map(row => row.account).sort(), ["alice", "bob"]);
   assert.equal(Object.keys(library.items).length, 1);
   const csv = core.csvFor(rows);
-  assert.ok(csv.startsWith("platform,account,accountId,collection,url,type,firstCapturedAt,lastCapturedAt"));
-  assert.ok(csv.includes('"instagram","alice","alice","Recipes","https://www.instagram.com/reel/SAME/"'));
+  assert.ok(csv.startsWith("platform,account,accountId,collection,collectionUrl,url,type,firstCapturedAt,lastCapturedAt"));
+  assert.ok(csv.includes('"instagram","alice","alice","Recipes","https://www.instagram.com/alice/saved/recipes/1/","https://www.instagram.com/reel/SAME/"'));
 });
 
 test("Facebook accounts adopt matching unassigned collections and unify typed names with detected IDs", () => {

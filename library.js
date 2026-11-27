@@ -73,15 +73,26 @@ function render() {
 function renderUnassigned() {
   const unassigned = Object.values(library.collections).filter(collection => !collection.account?.id && !collection.account?.name);
   document.getElementById("unassigned").hidden = !unassigned.length;
-  const names = new Set(Object.values(library.collections).map(collection => collection.account?.name).filter(Boolean));
-  document.getElementById("known-accounts").replaceChildren(...[...names].sort().map(name => new Option(name)));
+  const namesByPlatform = new Map();
+  for (const collection of Object.values(library.collections)) {
+    if (!collection.account?.name) continue;
+    if (!namesByPlatform.has(collection.platform)) namesByPlatform.set(collection.platform, new Set());
+    namesByPlatform.get(collection.platform).add(collection.account.name);
+  }
+  // One suggestion list per platform, so Facebook collections only suggest Facebook accounts.
+  document.getElementById("account-suggestions").replaceChildren(...[...namesByPlatform].map(([platform, names]) => {
+    const datalist = document.createElement("datalist");
+    datalist.id = `known-accounts-${platform}`;
+    datalist.append(...[...names].sort().map(name => new Option(name)));
+    return datalist;
+  }));
   const list = document.getElementById("unassigned-list");
   list.replaceChildren(...unassigned.map(collection => {
     const item = document.createElement("li");
     const label = document.createElement("span");
     label.textContent = `${collection.platform} / ${collection.name} (${collection.itemIds.length} links)`;
     const input = document.createElement("input");
-    input.setAttribute("list", "known-accounts");
+    input.setAttribute("list", `known-accounts-${collection.platform}`);
     input.maxLength = 120;
     input.placeholder = "Account name";
     input.setAttribute("aria-label", `Account for ${collection.platform} / ${collection.name}`);

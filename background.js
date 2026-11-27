@@ -21,7 +21,13 @@ enqueue(async () => {
   }
 }).catch(error => console.error("ReelShelf: library migration failed", error));
 
-const fromLibraryPage = sender => !sender.tab && sender.url === chrome.runtime.getURL("library.html");
+// Extension pages opened in a tab (like the library) also carry sender.tab, so identify them by URL.
+// Content scripts report the web page's URL, so they can't match an extension page.
+function fromLibraryPage(sender) {
+  return sender.id === chrome.runtime.id
+    && typeof sender.url === "string"
+    && sender.url.split(/[?#]/)[0] === chrome.runtime.getURL("library.html");
+}
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!["capture", "clearLibrary", "assignAccount"].includes(message?.action)) return;

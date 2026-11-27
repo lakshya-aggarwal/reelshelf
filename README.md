@@ -61,7 +61,7 @@ Navigation stops capture; reloading requires restarting it. An in-flight batch m
 - Data stays in extension local storage in this browser profile, not Chrome Sync.
 - Items are deduplicated by normalized URL. Membership in multiple collections and accounts is preserved.
 - Filter by account, collection, or search text.
-- CSV exports the currently filtered rows, one row per collection membership, with columns `platform, account, accountId, collection, url, type, firstCapturedAt, lastCapturedAt`. `account` is the Instagram username or Facebook name; `accountId` is the Instagram username or Facebook numeric ID (empty for a typed Facebook name). When an account filter is selected, the file is named after that account, for example `reelshelf-instagram-_laggarwal.csv`.
+- CSV exports the currently filtered rows, one row per collection membership, with columns `platform, account, accountId, collection, collectionUrl, url, type, firstCapturedAt, lastCapturedAt`. `account` is the Instagram username or Facebook name; `accountId` is the Instagram username or Facebook numeric ID (empty for a typed Facebook name). `collectionUrl` is the saved-collection page the links were captured from (the most recent one if the collection was captured from several URL variants); JSON keeps all of them in `sourceUrls`. When an account filter is selected, the file is named after that account, for example `reelshelf-instagram-_laggarwal.csv`.
 - JSON exports the full versioned library (version 2): items plus collections, each with its `account` (`id`, `name`) and membership IDs. Restore/import is not implemented yet.
 - First/last captured timestamps are **not** original saved dates.
 - Stop captures in every tab before clearing the library. Active captures may add data again.

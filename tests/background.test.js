@@ -11,10 +11,12 @@ function worker() {
   const errors = [];
   const context = {
     CollectionLinksCore: core,
+    URL,
     importScripts() {},
     console: { error(...args) { errors.push(args); } },
     chrome: {
       runtime: {
+        id: "test",
         getURL: name => `chrome-extension://test/${name}`,
         onMessage: { addListener(fn) { listener = fn; } }
       },
@@ -31,7 +33,7 @@ function worker() {
   };
   vm.runInNewContext(fs.readFileSync(require.resolve("../background.js"), "utf8"), context);
   return {
-    send(message, sender = { tab: { id: 1 }, url: "https://www.instagram.com/user/saved/recipes/" }) {
+    send(message, sender = { id: "test", tab: { id: 1 }, url: "https://www.instagram.com/user/saved/recipes/" }) {
       return new Promise(resolve => listener(message, sender, resolve));
     },
     library: () => library,
@@ -69,11 +71,14 @@ test("storage failures are reported and subsequent batches can recover", async (
 test("only supported page senders can capture and only the library can delete", async () => {
   const background = worker();
   const capture = { action: "capture", collectionName: "Recipes", links: ["https://instagram.com/reel/ABC/"] };
-  assert.equal((await background.send(capture, { tab: { id: 1 }, url: "https://example.com/saved/" })).ok, false);
+  assert.equal((await background.send(capture, { id: "test", tab: { id: 1 }, url: "https://example.com/saved/" })).ok, false);
   await background.send(capture);
   assert.equal((await background.send({ action: "clearLibrary" })).ok, false);
+  assert.equal((await background.send({ action: "clearLibrary" }, { id: "test", tab: { id: 2 }, url: "chrome-extension://test/popup.html" })).ok, false);
+  assert.equal((await background.send({ action: "clearLibrary" }, { id: "other", tab: { id: 2 }, url: "chrome-extension://test/library.html" })).ok, false);
   assert.equal(Object.keys(background.library().items).length, 1);
-  assert.equal((await background.send({ action: "clearLibrary" }, { url: "chrome-extension://test/library.html" })).ok, true);
+  // The library runs in a regular tab, so Chrome includes sender.tab for it.
+  assert.equal((await background.send({ action: "clearLibrary" }, { id: "test", tab: { id: 2 }, url: "chrome-extension://test/library.html#top" })).ok, true);
   assert.equal(Object.keys(background.library().items).length, 0);
 });
 
@@ -87,9 +92,9 @@ test("migrates a stored v1 library at startup and assigns accounts only from the
   };
   let listener;
   const context = {
-    CollectionLinksCore: core, importScripts() {}, console: { error() {} },
+    CollectionLinksCore: core, URL, importScripts() {}, console: { error() {} },
     chrome: {
-      runtime: { getURL: name => `chrome-extension://test/${name}`, onMessage: { addListener(fn) { listener = fn; } } },
+      runtime: { id: "test", getURL: name => `chrome-extension://test/${name}`, onMessage: { addListener(fn) { listener = fn; } } },
       storage: { local: { async get() { return { library: structuredClone(library) }; }, async set(value) { library = structuredClone(value.library); } } }
     }
   };
@@ -97,11 +102,11 @@ test("migrates a stored v1 library at startup and assigns accounts only from the
   const send = (message, sender) => new Promise(resolve => listener(message, sender, resolve));
   const unassignedId = JSON.stringify(["facebook", "", "Videos"]);
   assert.equal((await send({ action: "assignAccount", collectionId: unassignedId, account: { name: "Personal" } },
-    { tab: { id: 1 }, url: "https://www.facebook.com/saved/" })).ok, false);
+    { id: "test", tab: { id: 1 }, url: "https://www.facebook.com/saved/" })).ok, false);
   assert.equal(library.version, 2);
   assert.ok(library.collections[unassignedId]);
   const assigned = await send({ action: "assignAccount", collectionId: unassignedId, account: { name: "Personal" } },
-    { url: "chrome-extension://test/library.html" });
+    { id: "test", tab: { id: 2 }, url: "chrome-extension://test/library.html" });
   assert.equal(assigned.ok, true);
   assert.deepEqual(library.collections[assigned.collectionId].account, { id: "", name: "Personal" });
 });

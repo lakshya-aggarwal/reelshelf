@@ -247,7 +247,7 @@
         const item = library.items[id];
         if (item) rows.push({
           platform: item.platform, account: collection.account?.name || "", accountId: collection.account?.id || "",
-          collection: collection.name, url: item.url,
+          collection: collection.name, collectionUrl: collection.sourceUrls.at(-1) || "", url: item.url,
           type: item.type, firstCapturedAt: item.firstCapturedAt, lastCapturedAt: item.lastCapturedAt
         });
       }
@@ -256,7 +256,7 @@
   }
 
   function csvFor(rows) {
-    const fields = ["platform", "account", "accountId", "collection", "url", "type", "firstCapturedAt", "lastCapturedAt"];
+    const fields = ["platform", "account", "accountId", "collection", "collectionUrl", "url", "type", "firstCapturedAt", "lastCapturedAt"];
     function cell(value) {
       let text = String(value ?? "");
       // Neutralize spreadsheet formulas in user-controlled collection names.
