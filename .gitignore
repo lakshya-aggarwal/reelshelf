@@ -5,3 +5,10 @@ node_modules/
 .env.*
 *.log
 web-ext-artifacts/
+
+# Built from src/ by npm run build
+/core.js
+/background.js
+/content.js
+/popup.js
+/library.js

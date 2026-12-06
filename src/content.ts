@@ -1,3 +1,12 @@
+import type { CaptureState, PageLink } from "./core";
+import { messageOf } from "./dom";
+
+declare global {
+  // Survives re-injection into the same tab, so a newer build can retire an older copy.
+  var reelShelfContent: { version: number; teardown(): void } | undefined;
+  var collectionLinksCapture: CaptureState | undefined;
+}
+
 (function () {
   "use strict";
   const VERSION = CollectionLinksCore.CONTENT_VERSION;
@@ -7,20 +16,20 @@
 
   const IDLE_LIMIT = 2;
   const MAX_STEPS = 400;
-  const state = {
+  const state: CaptureState = {
     running: false, autoScroll: false, collectionName: "", account: { id: "", name: "" },
     total: 0, error: "", notice: "", sourceUrl: ""
   };
   globalThis.collectionLinksCapture = state;
-  let observer;
-  let timer;
-  let routeTimer;
-  let inflight = null;
+  let observer: MutationObserver | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let routeTimer: ReturnType<typeof setInterval> | undefined;
+  let inflight: Promise<void> | null = null;
   let generation = 0;
-  const seen = new Set();
-  let panel;
+  const seen = new Set<string>();
+  let panel: HTMLDivElement | undefined;
 
-  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
   // Single-page apps can keep previous routes mounted but hidden, so only scan visible regions.
   function mainScopes() {
     const visible = [...document.querySelectorAll("main, [role='main']")]
@@ -28,8 +37,8 @@
     return visible.filter(element => !visible.some(other => other !== element && other.contains(element)));
   }
 
-  function scopeAnchors(scopes) {
-    return scopes.flatMap(scope => [...scope.querySelectorAll("a[href]")]);
+  function scopeAnchors(scopes: Element[]): HTMLAnchorElement[] {
+    return scopes.flatMap(scope => [...scope.querySelectorAll<HTMLAnchorElement>("a[href]")]);
   }
 
   // Explains an empty capture so unsupported page layouts or link formats are easier to report.
@@ -37,7 +46,7 @@
     const scopes = mainScopes();
     let postLike = 0;
     let inScope = 0;
-    for (const anchor of document.querySelectorAll("a[href]")) {
+    for (const anchor of document.querySelectorAll<HTMLAnchorElement>("a[href]")) {
       let path;
       try {
         path = new URL(anchor.href, location.href).pathname;
@@ -76,17 +85,17 @@
       panel.append(text, stopButton);
       document.documentElement.append(panel);
     }
-    panel.querySelector("[data-capture-status]").textContent = statusText();
-    panel.querySelector("button").hidden = !state.running;
+    panel.querySelector<HTMLElement>("[data-capture-status]")!.textContent = statusText();
+    panel.querySelector("button")!.hidden = !state.running;
   }
 
-  function setNotice(notice) {
+  function setNotice(notice: string) {
     if (state.notice === notice) return;
     state.notice = notice;
     draw();
   }
 
-  function onKey(event) {
+  function onKey(event: KeyboardEvent) {
     if (event.key === "Escape" && state.running) stop("", "Stopped with Esc.");
   }
 
@@ -118,7 +127,7 @@
       return;
     }
     const platform = CollectionLinksCore.savedPage(location.href);
-    const links = new Set();
+    const links = new Set<string>();
     for (const anchor of scopeAnchors(scopes)) {
       const link = CollectionLinksCore.normalizeLink(anchor.href, location.href);
       if (link && link.platform === platform && !seen.has(link.url)) links.add(link.url);
@@ -126,7 +135,7 @@
     if (!links.size) return;
     const token = generation;
     try {
-      const response = await chrome.runtime.sendMessage({
+      const response: { ok: boolean; error?: string; collectionTotal: number } | undefined = await chrome.runtime.sendMessage({
         action: "capture", collectionName: state.collectionName, account: state.account, links: [...links]
       });
       if (token !== generation) return;
@@ -136,7 +145,7 @@
       draw();
       schedule();
     } catch (error) {
-      if (token === generation) stop(error.message);
+      if (token === generation) stop(messageOf(error));
     }
   }
 
@@ -151,13 +160,13 @@
     timer = setTimeout(scan, 500);
   }
 
-  function isScrollable(element) {
+  function isScrollable(element: Element) {
     return /(auto|scroll|overlay)/.test(getComputedStyle(element).overflowY)
       && element.scrollHeight > element.clientHeight + 50;
   }
 
   // Pages may scroll the document or an inner container; prefer the one holding the links.
-  function findScroller(scopes) {
+  function findScroller(scopes: Element[]): Element {
     const page = document.scrollingElement || document.documentElement;
     if (page.scrollHeight > window.innerHeight + 50) return page;
     const anchors = scopeAnchors(scopes);
@@ -167,7 +176,7 @@
     return page;
   }
 
-  async function autoScroll(token) {
+  async function autoScroll(token: number) {
     let idle = 0;
     for (let step = 0; step < MAX_STEPS; step++) {
       while (document.hidden && token === generation) {
@@ -202,26 +211,26 @@
     stop("", `Stopped after ${MAX_STEPS} scroll steps. Start again with the same name to continue.`);
   }
 
-  const isVisible = element => element.getClientRects().length > 0;
+  const isVisible = (element: Element) => element.getClientRects().length > 0;
 
-  function leafTexts(element) {
+  function leafTexts(element: Element): string[] {
     const leaves = [...element.querySelectorAll("*")].filter(child => !child.childElementCount);
-    return (leaves.length ? leaves : [element]).map(child => child.textContent).filter(text => text.trim());
+    return (leaves.length ? leaves : [element]).map(child => child.textContent ?? "").filter(text => text.trim());
   }
 
   // Facebook marks each saved item with "Saved to <collection>"; the label and name may be split across elements.
-  function savedToLines(scopes) {
-    const lines = [];
+  function savedToLines(scopes: Element[]): string[] {
+    const lines: string[] = [];
     for (const scope of scopes) {
       const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
       let scanned = 0;
       for (let node = walker.nextNode(); node && scanned < 20000 && lines.length < 200; node = walker.nextNode(), scanned++) {
-        if (!/^\s*saved to\b/i.test(node.nodeValue)) continue;
+        if (!/^\s*saved to\b/i.test(node.nodeValue ?? "")) continue;
         let element = node.parentElement;
-        for (let depth = 0; element && depth < 3 && /^saved to$/i.test(element.textContent.trim()); depth++) {
+        for (let depth = 0; element && depth < 3 && /^saved to$/i.test((element.textContent ?? "").trim()); depth++) {
           element = element.parentElement;
         }
-        if (element) lines.push(element.textContent);
+        if (element) lines.push(element.textContent ?? "");
       }
     }
     return lines;
@@ -233,7 +242,7 @@
       return account && { ...account, source: "url" };
     }
     for (const script of document.querySelectorAll("script")) {
-      const text = script.textContent;
+      const text = script.textContent ?? "";
       if (!text.includes("CurrentUserInitialData")) continue;
       const account = CollectionLinksCore.facebookAccountFromScripts([text]);
       if (account) return { ...account, source: "page" };
@@ -246,18 +255,18 @@
     const headings = [
       ...[...document.querySelectorAll("h1")].filter(isVisible),
       ...scopes.flatMap(scope => [...scope.querySelectorAll("h1, h2, h3, [role='heading']")])
-    ].slice(0, 50).map(element => element.textContent);
-    const texts = [];
-    let links = [];
-    let savedTo = [];
+    ].slice(0, 50).map(element => element.textContent ?? "");
+    const texts: string[] = [];
+    let links: PageLink[] = [];
+    let savedTo: string[] = [];
     if (CollectionLinksCore.savedPage(location.href) === "instagram") {
       let scanned = 0;
       for (const element of document.querySelectorAll("h1, h2, h3, [role='heading'], span, div")) {
         if (++scanned > 5000) break;
-        if (!element.childElementCount) texts.push(element.textContent);
+        if (!element.childElementCount) texts.push(element.textContent ?? "");
       }
     } else {
-      links = [...document.querySelectorAll("a[href*='saved']")]
+      links = [...document.querySelectorAll<HTMLAnchorElement>("a[href*='saved']")]
         .filter(isVisible)
         .slice(0, 200)
         .map(anchor => ({ href: anchor.href, texts: leafTexts(anchor) }));
@@ -268,7 +277,9 @@
     });
   }
 
-  function onMessage(message, sender, sendResponse) {
+  interface ContentMessage { action?: string; collectionName?: unknown; autoScroll?: unknown; account?: { id?: unknown; name?: unknown } }
+
+  function onMessage(message: ContentMessage | undefined, _sender: chrome.runtime.MessageSender, sendResponse: (response: object) => void) {
     if (message?.action === "status") {
       sendResponse({
         ok: true, ...state, version: VERSION,
@@ -304,8 +315,8 @@
       const token = generation;
       scan().then(() => {
         if (state.autoScroll && token === generation) return autoScroll(token);
-      }).catch(error => {
-        if (token === generation) stop(error.message);
+      }).catch((error: unknown) => {
+        if (token === generation) stop(messageOf(error));
       });
       sendResponse({ ok: true, ...state });
     }
