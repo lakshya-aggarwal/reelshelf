@@ -3,12 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "test": "node --test tests/*.test.js",
-    "lint:firefox": "web-ext lint",
-    "build:firefox": "web-ext build",
-    "sign:firefox": "web-ext sign --channel=unlisted"
+    "build": "node build.mjs",
+    "typecheck": "tsc -p .",
+    "test": "npm run build && node --test tests/*.test.js",
+    "lint:firefox": "npm run build && web-ext lint",
+    "build:firefox": "npm run build && web-ext build",
+    "sign:firefox": "npm run build && web-ext sign --channel=unlisted"
   },
   "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
     "web-ext": "^10.8.0"
   }
 }

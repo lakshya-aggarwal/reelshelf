@@ -1,17 +1,20 @@
 "use strict";
 
-let library = CollectionLinksCore.emptyLibrary();
-let displayed = [];
-const accountSelect = document.getElementById("account");
-const select = document.getElementById("collection");
-const search = document.getElementById("search");
-const statusElement = document.getElementById("status");
+import type { Library, Platform, Row } from "./core";
+import { byId, messageOf } from "./dom";
 
-const accountKeyOf = (platform, id, name) => JSON.stringify([platform, id || (name || "").toLowerCase()]);
-const accountLabel = name => name || "Unknown account";
+let library: Library = CollectionLinksCore.emptyLibrary();
+let displayed: Row[] = [];
+const accountSelect = byId<HTMLSelectElement>("account");
+const select = byId<HTMLSelectElement>("collection");
+const search = byId<HTMLInputElement>("search");
+const statusElement = byId("status");
+
+const accountKeyOf = (platform: Platform, id: string | undefined, name: string | undefined): string => JSON.stringify([platform, id || (name || "").toLowerCase()]);
+const accountLabel = (name: string | undefined): string => name || "Unknown account";
 
 function renderFilters() {
-  const accounts = new Map();
+  const accounts = new Map<string, string>();
   for (const collection of Object.values(library.collections)) {
     const key = accountKeyOf(collection.platform, collection.account?.id, collection.account?.name);
     if (!accounts.has(key)) accounts.set(key, `${collection.platform} / ${accountLabel(collection.account?.name)}`);
@@ -41,7 +44,7 @@ function render() {
   const fragment = document.createDocumentFragment();
   for (const row of displayed) {
     const tr = document.createElement("tr");
-    for (const field of ["platform", "account", "collection", "type", "url", "firstCapturedAt"]) {
+    for (const field of ["platform", "account", "collection", "type", "url", "firstCapturedAt"] as const) {
       const td = document.createElement("td");
       if (field === "url") {
         const validated = CollectionLinksCore.normalizeLink(row.url);
@@ -64,29 +67,29 @@ function render() {
     }
     fragment.append(tr);
   }
-  document.getElementById("rows").replaceChildren(fragment);
+  byId("rows").replaceChildren(fragment);
   statusElement.textContent = `${Object.keys(library.items).length} unique items in ${Object.keys(library.collections).length} collections; ${displayed.length} memberships displayed. Capture dates are not original saved dates.`;
-  document.getElementById("csv").disabled = !displayed.length;
+  byId<HTMLButtonElement>("csv").disabled = !displayed.length;
 }
 
 // Rebuilt only when the library changes, so typing in these fields isn't interrupted by filtering.
 function renderUnassigned() {
   const unassigned = Object.values(library.collections).filter(collection => !collection.account?.id && !collection.account?.name);
-  document.getElementById("unassigned").hidden = !unassigned.length;
-  const namesByPlatform = new Map();
+  byId("unassigned").hidden = !unassigned.length;
+  const namesByPlatform = new Map<Platform, Set<string>>();
   for (const collection of Object.values(library.collections)) {
     if (!collection.account?.name) continue;
     if (!namesByPlatform.has(collection.platform)) namesByPlatform.set(collection.platform, new Set());
-    namesByPlatform.get(collection.platform).add(collection.account.name);
+    namesByPlatform.get(collection.platform)?.add(collection.account.name);
   }
   // One suggestion list per platform, so Facebook collections only suggest Facebook accounts.
-  document.getElementById("account-suggestions").replaceChildren(...[...namesByPlatform].map(([platform, names]) => {
+  byId("account-suggestions").replaceChildren(...[...namesByPlatform].map(([platform, names]) => {
     const datalist = document.createElement("datalist");
     datalist.id = `known-accounts-${platform}`;
     datalist.append(...[...names].sort().map(name => new Option(name)));
     return datalist;
   }));
-  const list = document.getElementById("unassigned-list");
+  const list = byId("unassigned-list");
   list.replaceChildren(...unassigned.map(collection => {
     const item = document.createElement("li");
     const label = document.createElement("span");
@@ -111,7 +114,7 @@ function renderUnassigned() {
         if (!response?.ok) throw new Error(response?.error || "No response from extension storage.");
         statusElement.textContent = `Assigned ${collection.name} to ${name}.`;
       } catch (error) {
-        statusElement.textContent = `Unable to assign account: ${error.message}`;
+        statusElement.textContent = `Unable to assign account: ${messageOf(error)}`;
         button.disabled = false;
       }
     });
@@ -120,13 +123,13 @@ function renderUnassigned() {
   }));
 }
 
-function setLibrary(value) {
+function setLibrary(value: unknown) {
   library = CollectionLinksCore.migrateLibrary(value);
   render();
   renderUnassigned();
 }
 
-function download(text, mime, name) {
+function download(text: string, mime: string, name: string) {
   const url = URL.createObjectURL(new Blob([text], { type: mime }));
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -139,7 +142,7 @@ function download(text, mime, name) {
 
 function csvFileName() {
   if (!accountSelect.value) return "reelshelf.csv";
-  const [platform, key] = JSON.parse(accountSelect.value);
+  const [platform, key]: [string, string] = JSON.parse(accountSelect.value);
   const slug = `${platform}-${key}`.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
   return `reelshelf-${slug || "account"}.csv`;
 }
@@ -147,16 +150,16 @@ function csvFileName() {
 accountSelect.addEventListener("change", render);
 select.addEventListener("change", render);
 search.addEventListener("input", render);
-document.getElementById("csv").addEventListener("click", () => download(CollectionLinksCore.csvFor(displayed), "text/csv;charset=utf-8", csvFileName()));
-document.getElementById("json").addEventListener("click", () => download(JSON.stringify(library, null, 2), "application/json", "reelshelf.json"));
-document.getElementById("clear").addEventListener("click", async () => {
+byId("csv").addEventListener("click", () => download(CollectionLinksCore.csvFor(displayed), "text/csv;charset=utf-8", csvFileName()));
+byId("json").addEventListener("click", () => download(JSON.stringify(library, null, 2), "application/json", "reelshelf.json"));
+byId("clear").addEventListener("click", async () => {
   if (!confirm("Stop all captures first. Delete every locally stored collection and link?")) return;
   try {
     const response = await chrome.runtime.sendMessage({ action: "clearLibrary" });
     if (!response?.ok) throw new Error(response?.error || "No response from extension storage.");
     setLibrary(CollectionLinksCore.emptyLibrary());
   } catch (error) {
-    statusElement.textContent = `Unable to clear library: ${error.message}`;
+    statusElement.textContent = `Unable to clear library: ${messageOf(error)}`;
   }
 });
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -167,6 +170,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
     const stored = await chrome.storage.local.get("library");
     setLibrary(stored.library);
   } catch (error) {
-    statusElement.textContent = `Unable to load library: ${error.message}`;
+    statusElement.textContent = `Unable to load library: ${messageOf(error)}`;
   }
 })();

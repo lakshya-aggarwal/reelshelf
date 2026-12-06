@@ -4,6 +4,15 @@ An experimental, local-only Manifest V3 extension for Chrome, Edge, Firefox, and
 
 ## Install
 
+ReelShelf is written in TypeScript (`src/`). Build it once before loading it, and again after each code change:
+
+```sh
+npm install
+npm run build
+```
+
+This writes `core.js`, `background.js`, `content.js`, `popup.js` and `library.js` next to `manifest.json`. They are build output and are not committed.
+
 ### Chrome / Edge
 
 1. Open `chrome://extensions` (or `edge://extensions`).
@@ -19,11 +28,11 @@ Zen is built on Firefox, so the steps are the same in both. Zen's address bar ac
 
 #### Option A: quick test (removed when the browser restarts)
 
-1. Get the code: `git clone https://github.com/lakshya-aggarwal/reelshelf.git` (or download the ZIP from GitHub and unzip it).
+1. Get the code: `git clone https://github.com/lakshya-aggarwal/reelshelf.git` (or download the ZIP from GitHub and unzip it), then run `npm install` and `npm run build` in that folder.
 2. In Zen, open `about:debugging#/runtime/this-firefox`.
 3. Choose **Load Temporary Add-on…** and select `manifest.json` inside the `reelshelf` folder.
 4. Pin it: open the extensions (puzzle-piece) menu in the toolbar, then choose the gear next to **ReelShelf** → **Pin to Toolbar**.
-5. After editing the code, choose **Reload** next to ReelShelf on the same `about:debugging` page, then reload any open Instagram or Facebook tabs.
+5. After editing the code, run `npm run build`, choose **Reload** next to ReelShelf on the same `about:debugging` page, then reload any open Instagram or Facebook tabs.
 
 A temporary add-on is removed when Zen restarts, and its stored library is removed with it. Export a JSON or CSV backup before restarting, or use Option B.
 
@@ -145,7 +154,7 @@ This development README is not a substitute for a hosted privacy policy and stor
 
 ## Validation
 
-Run `npm test` with a modern Node.js version. Tests cover URL recognition, context restrictions, URL deduplication, membership preservation, CSV escaping, concurrent writes, explicit storage errors, collection name detection, account detection, per-account separation, migration of libraries saved without accounts, and manual account assignment.
+Run `npm run typecheck` for TypeScript errors and `npm test` (which builds first) with Node.js 22 or later. Tests cover URL recognition, context restrictions, URL deduplication, membership preservation, CSV escaping, concurrent writes, explicit storage errors, collection name detection, account detection, per-account separation, migration of libraries saved without accounts, and manual account assignment.
 
 Browser checks using synthetic saved-page fixtures and mocked extension APIs passed for dynamically loaded links, deduplication, Stop/restart, navigation shutdown, collection filtering, search, and CSV/JSON downloads. Auto-scroll fixture checks passed for document scrolling (30/30 items, stopped at end), an inner scrolling container with virtualization that removes old items (60/60 captured with only 12 left in the DOM), pausing while the tab is hidden, and stopping with Esc. These checks ran in Chromium and do not establish compatibility with live Meta pages or replace loading the extension in Chrome, Edge, Firefox, or Zen. For Firefox and Zen, `npm run lint:firefox` passes with 0 errors and a unit test covers the event-page background (no `importScripts`); the extension has not yet been run in a live Firefox or Zen browser.
 

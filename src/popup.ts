@@ -1,22 +1,25 @@
 "use strict";
 
-const statusElement = document.getElementById("status");
-const startButton = document.getElementById("start");
-const stopButton = document.getElementById("stop");
-const nameInput = document.getElementById("collection");
-const autoScrollInput = document.getElementById("autoscroll");
-const consent = document.getElementById("consent");
-const nameHint = document.getElementById("name-hint");
-const accountInput = document.getElementById("account");
-const accountHint = document.getElementById("account-hint");
-const NAME_HINTS = {
+import type { NameSuggestion, Platform, StatusResponse } from "./core";
+import { byId, messageOf } from "./dom";
+
+const statusElement = byId("status");
+const startButton = byId<HTMLButtonElement>("start");
+const stopButton = byId<HTMLButtonElement>("stop");
+const nameInput = byId<HTMLInputElement>("collection");
+const autoScrollInput = byId<HTMLInputElement>("autoscroll");
+const consent = byId<HTMLInputElement>("consent");
+const nameHint = byId("name-hint");
+const accountInput = byId<HTMLInputElement>("account");
+const accountHint = byId("account-hint");
+const NAME_HINTS: Record<"library" | NameSuggestion["source"] | "none", string> = {
   library: "Matches your earlier capture of this page. New links will be added to it.",
   page: "Detected from the page. Check it before starting.",
   url: "Detected from the URL. Capitalization or punctuation may differ from the original name.",
   none: "Couldn't detect the collection name. Enter it manually."
 };
-let tabId;
-let platform;
+let tabId: number;
+let platform: Platform | null;
 let accountId = "";
 let supported = false;
 let running = false;
@@ -29,8 +32,8 @@ function updateControls() {
   autoScrollInput.disabled = running;
 }
 
-async function send(action) {
-  const response = await chrome.tabs.sendMessage(tabId, {
+async function send(action: string): Promise<StatusResponse> {
+  const response: StatusResponse | undefined = await chrome.tabs.sendMessage(tabId, {
     action, collectionName: nameInput.value.trim(), autoScroll: autoScrollInput.checked,
     account: { id: accountId, name: accountInput.value.trim() }
   });
@@ -38,7 +41,7 @@ async function send(action) {
   return response;
 }
 
-function showState(state) {
+function showState(state: StatusResponse) {
   running = state.running;
   // A stopped capture's name belongs to whichever collection was open then; Instagram changes
   // collections without reloading, so only show it while that capture is still running.
@@ -51,7 +54,7 @@ function showState(state) {
   updateControls();
 }
 
-function suggestAccount(state) {
+function suggestAccount(state: StatusResponse) {
   if (state.running) return;
   const detected = state.detectedAccount;
   accountId = detected?.id || "";
@@ -68,9 +71,9 @@ function suggestAccount(state) {
   updateControls();
 }
 
-async function suggestName(state, url) {
+async function suggestName(state: StatusResponse, url: string) {
   if (state.running || nameInput.value.trim()) return;
-  let suggestion = state.detectedName;
+  let suggestion: { name: string; source: keyof typeof NAME_HINTS } | null | undefined = state.detectedName;
   try {
     const stored = await chrome.storage.local.get("library");
     const previous = CollectionLinksCore.findCollectionForSource(stored.library, url);
@@ -105,19 +108,19 @@ async function initialize() {
     suggestAccount(state);
     await suggestName(state, tab.url);
   } catch (error) {
-    statusElement.textContent = `Unable to connect: ${error.message}`;
+    statusElement.textContent = `Unable to connect: ${messageOf(error)}`;
     supported = false;
     updateControls();
   }
 }
 
-async function act(action) {
+async function act(action: string) {
   startButton.disabled = true;
   stopButton.disabled = true;
   try {
     showState(await send(action));
   } catch (error) {
-    statusElement.textContent = `Capture error: ${error.message}`;
+    statusElement.textContent = `Capture error: ${messageOf(error)}`;
     updateControls();
   }
 }
@@ -135,11 +138,11 @@ accountInput.addEventListener("input", () => {
 consent.addEventListener("change", updateControls);
 startButton.addEventListener("click", () => act("start"));
 stopButton.addEventListener("click", () => act("stop"));
-document.getElementById("library").addEventListener("click", async () => {
+byId("library").addEventListener("click", async () => {
   try {
     await chrome.tabs.create({ url: chrome.runtime.getURL("library.html") });
   } catch (error) {
-    statusElement.textContent = `Unable to open library: ${error.message}`;
+    statusElement.textContent = `Unable to open library: ${messageOf(error)}`;
   }
 });
 initialize();
